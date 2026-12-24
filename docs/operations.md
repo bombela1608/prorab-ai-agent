@@ -46,6 +46,8 @@ Releases run on GitHub (see [release](#release)). Do this once on a computer tha
 
 ## Moving the domain to Route 53
 
+Done on 2026-12-18: the name servers of `prorabagent.com` are the 4 of the zone in `ProrabBase`. Records of the domain change only in `infra/base.ts` and with a release, not at Vercel. The steps stay for a new domain.
+
 The domain is registered at Name.com. Its DNS is on Vercel until the name servers move. The zone in `ProrabBase` already has every record the domain needs on that day:
 
 | Record | Value | Why |
@@ -67,6 +69,69 @@ Vercel also answers every other name of the domain (`*.prorabagent.com`). After 
 4. At Name.com, set the 4 name servers of step 1.
 5. Check that the website still opens at `https://prorabagent.com` and `https://www.prorabagent.com`.
 6. In the Vercel project of the website, open Domains. Both names must show a valid configuration. If Vercel asks for a different A record, change `VERCEL_ROOT_ADDRESS` in `infra/base.ts` and release again.
+
+## Email
+
+SES sends from the domain `prorabagent.com` in `us-east-1` only. `ProrabBase` makes the domain, its DKIM keys, MAIL FROM `mail.prorabagent.com` and DMARC, all in the zone in Route 53.
+
+State on 2026-12-22 (`aws sesv2 get-email-identity --email-identity prorabagent.com --region us-east-1`):
+
+| Check | State |
+|---|---|
+| Domain | Verified |
+| DKIM | `SUCCESS`, 3 CNAMEs `<token>._domainkey` to `<token>.dkim.amazonses.com`, 2048-bit keys |
+| SPF | MAIL FROM `mail.prorabagent.com`: MX `10 feedback-smtp.us-east-1.amazonses.com`, TXT `v=spf1 include:amazonses.com ~all`. State `SUCCESS` |
+| DMARC | TXT `_dmarc` `v=DMARC1; p=quarantine; adkim=s; aspf=r`. DKIM passes aligned with `adkim=s` |
+| Account | Sandbox: 200 emails a day, 1 a second. Suppression list for bounces and complaints is on |
+
+To check the records from outside:
+
+```bash
+dig +short CNAME <token>._domainkey.prorabagent.com
+dig +short MX mail.prorabagent.com
+dig +short TXT _dmarc.prorabagent.com
+```
+
+The region `us-west-2` also has an identity `prorabagent.com`, made by hand in the console on 2026-12-17, with a configuration set `my-first-configuration-set`. Its state is `FAILED` (`HOST_NOT_FOUND`): its DKIM tokens differ from those of `us-east-1`, and nobody published them. Nothing sends from `us-west-2`, so it needs no DNS records. Deleting that identity and its configuration set is the owner's step.
+
+### Returned emails and complaints
+
+1. SES does not send to an address that bounced or complained before: the suppression list of the account.
+2. Every email of the domain uses the configuration set of `ProrabBase`. It reports bounces, complaints and refused emails to the topic `EmailFeedback`, which sends them to `ALARM_EMAIL`. After the first release with it, AWS sends a confirmation email to that address: open its link once.
+3. [PILOT-B8](milestones/pilot/backend.md#pilot-b8-sms-and-email) marks a contact that bounced (`CustomerContact.bouncedAt`), so the company sees it and nothing more is sent to it.
+
+### Production access
+
+The request of the account was denied (case `179757942200800` in the AWS Support Center). The reason is in that case. Before a new request, the owner reads it and answers each point in the text below.
+
+1. Open the SES console in `us-east-1`, Account dashboard, and choose Request production access.
+2. Mail type: Transactional. Website URL: `https://prorabagent.com`.
+3. Paste the use case below. Change the numbers if they are no longer true.
+4. Submit, then answer questions of AWS in the Support Center within 24 hours.
+
+```text
+ProRab (https://prorabagent.com) is software for small home-service companies: requests, customers, visits, quotes,
+invoices and payments. We send only transactional email from prorabagent.com:
+
+- sign-in, email verification and invitation links to the people who use ProRab;
+- quotes and invoices that a company sends to its own customer, at the request of the company;
+- notifications about new requests and orders to the staff of a company.
+
+We send no marketing and no newsletters, and we never buy or rent address lists. An address comes from the person
+who signs up (verified by a link), or from a company that enters its own customer. Reminders, which come later, carry
+an unsubscribe link and the List-Unsubscribe and List-Unsubscribe-Post headers; one click stops them.
+
+Bounces and complaints: the account-level suppression list is on for both. A configuration set publishes every
+bounce, complaint and reject to Amazon SNS, and an operator reads each one. Before reminders start, the application
+marks such an address as bounced and sends nothing more to it. We watch the bounce and complaint rates of the
+configuration set in the SES console.
+
+Authentication: the domain is verified with Easy DKIM (2048-bit), a custom MAIL FROM domain with SPF, and DMARC
+p=quarantine.
+
+Volume: we start with a pilot of up to 10 companies, below 300 emails a day, and expect up to 2,000 a day within a
+year. We ask for 1,000 emails a day.
+```
 
 ## The website
 
@@ -104,7 +169,7 @@ The release does this:
    - `/health` answers `ok` with the new version within 5 minutes (`HEALTH_WAIT_MINUTES`);
    - `/` answers 307 to `/account/sign-in`;
    - `/account/sign-in` answers 200, and every script and style sheet of the build on it loads;
-   - `/demo` answers, with the copy at `demo` and the new version.
+   - `/demo` answers, and `/health/demo` says `ready`: a complete copy at `demo` with a demo login for each role (or `off` while the demo is switched off). The page `/demo` alone answers 200 without a copy. Neither signs in or changes anything. The copy is the one from before this release. If `/health/demo` says `missing`, as for the first release or a release that adds a role, the check is a warning and an error `Demo company` on the run page, never a reason to go back: the release goes on and builds a copy. When the release waits for that build, it asks `/health/demo` again afterwards and reports the answer. Only `/demo` itself not answering sends the release back.
 
    If a check fails, the release starts the version that ran before, as `--back` does, and the job fails. The job summary on GitHub lists each check and the version that runs now. Migrations stay, as each works with the old version. The first release has no earlier version, so it only fails.
 
@@ -128,6 +193,8 @@ The release waits up to 35 minutes for the migrations. If they still run after t
 
 CI (`.github/workflows/ci.yml`) runs on each pull request and each commit on `main`. The required checks of `main` are `check`, `test` and `e2e`.
 
+`.github/CODEOWNERS` names `bombela1608` as the owner of `.github/workflows/` and `infra/`, so GitHub asks him to review each change of them. It blocks a merge only once the rule of `main` has "Require review from Code Owners", a setting of the owner.
+
 - The end-to-end tests run in 6 jobs at once: `e2e-mock` in 3 parts (the pages with the mock API), `e2e-integration` in 2 parts (the production build, the worker and Mailpit, one test at a time per part), and `e2e-speed` (the tests that measure time, then the stories). Each part starts only the servers it needs (`E2E_SERVERS` in `playwright.config.ts`).
 - The job `e2e` passes when all of them passed. It is the required check.
 - A speed test (tag `@speed`) first watches the idle page and measures its budgets only when the runner draws it at 60 frames a second (`e2e/speed.ts`). If the runner stays slower on 3 looks, the test fails as inconclusive. One measurement is noisy even on a smooth runner, so the budgets are measured up to 3 times, and the test passes on the first try within all of them. A real regression is slow on every try and fails, with each try in the message. A try with fewer than 20 frames between the pick-up and the drop counts as no measurement. An inconclusive runner names the tries before it. The numbers of every look and try are in the summary of the job `e2e-speed`.
@@ -149,7 +216,8 @@ GitHub's merge queue exists only for repositories of an organization. For a publ
    - The GitHub App of the agents and the Vercel project `prorab-ai-agent` have access to the organization. Vercel deployments of this repository are off (`vercel.json`), so Vercel only needs to be reconnected or disconnected. The website is `bombela1608/prorab-site` and does not move.
 5. Turn on the merge queue for `main`: Settings, Branches, the rule of `main`, "Require merge queue". Keep "Require branches to be up to date" and the required checks `check`, `test` and `e2e`. The queue tests each pull request on top of the ones before it, so a branch no longer needs updating by hand. CI runs on `merge_group` (`.github/workflows/ci.yml`) and runs all end-to-end tests there.
 6. Run a release through the queue: merge one small pull request and check that CI ran on `merge_group`, that `Release` started on the push to `main`, and that the role worked.
-7. Remove the old name from `githubRepositories` and deploy `ProrabGitHub` again (owner's approval).
+7. Remove the old name from `githubRepositories` and deploy `ProrabGitHub` again (owner's approval). Do it soon after step 6: after the transfer the name `bombela1608/prorab-ai-agent` is free, and a new repository under that name would pass the old trust.
+   - Later, pin the trust to the repository id instead of its name, so a rename or a new repository with the same name never passes: set the organization's OIDC subject template to include `repository_id` (GitHub API `PUT /orgs/<org>/actions/oidc/customization/sub`), then change `trustedSubjects` in `infra/github.ts` to match it and deploy `ProrabGitHub`. Both change who may take the release role, so both need the owner's approval.
 8. Point local clones and agents at the new remote: `git remote set-url origin https://github.com/<org>/prorab-ai-agent.git`. Update `gh -R` in scripts and prompts. Links to `github.com/bombela1608/prorab-ai-agent` in documents keep working through the redirect.
 
 ### The release gate
@@ -247,6 +315,8 @@ A migration works with the old and the new version, so going back changes only t
 
 From a computer: `npm run release -- --back <commit>`.
 
+Going back does not wait for a demo build that still runs, and builds no copy: the copy at `demo` stays, and a build of the newer version that runs finishes and switches as usual. The data of a copy works with the older version as any other company does.
+
 Going back has its own queue in GitHub, so a merge that starts a release never cancels a waiting rollback. If a release runs at the same moment, CloudFormation refuses the second update of the stack and that run fails; run it again when the first one is done.
 
 ## When an alarm comes
@@ -322,6 +392,10 @@ The public demo (PILOT-B11) shows the invented company "Bright Home Services" at
 - by the worker every night after 03:00 in Los Angeles, once the current copy is older than that time. If no copy has the address `demo`, as after a release whose build failed or stopped, the worker builds one at its next check, once per night. The worker builds beside its rounds, on an event bus of its own, so emails, timers and events of real companies go on during the build;
 - by hand, in the release task as in [changing a company](#changing-a-company): `npm run demo:build`. Locally `npm run db:reset` runs it.
 
+**One build at a time.** Every build holds the Postgres advisory lock `DEMO_BUILD_LOCK` (`src/modules/demo/copies.ts`) on a connection of its own, from its start to its switch. While another build holds it, the build of a release waits for it, with the log line "Another build of the demo company runs; this build waits for it", and the nightly build skips that night with "... this build skips". So no build moves a copy that another one is building to an old address. The purge deletes only `demo-old-...` copies, so it never touches a copy in build. The lock ends with its connection, so a process that stops never keeps it, and a lost connection is only logged.
+
+A build of a release that waits behind the nightly build (about 9 minutes) and then builds (about 9 more) can outlast the 15 minutes of `DEMO_WAIT_MINUTES`. When the release waits for its own build, that is only an error `Demo company` on the run page. In the background, the next release stops before its migrations with "The demo build of the release before still runs", and nothing changes online: run it again when that task stops.
+
 If a build fails, the copy at `demo` stays, the unfinished copy gets an address `demo-old-...`, and the error goes to the error log of the process. The worker tries again the next night. Timers of the demo company never fire on their own, so its held times and unconfirmed orders stay as the script left them. While a copy is built, the worker runs none of its events: the build runs them at the time of its steps.
 
 **Switching the demo off.** The demo is open only while the setting `DEMO_ENABLED` is `true` (PILOT-B11.3). The application is `false` by default; production sets it to `true` in `infra/stack.ts` (`DEMO_ENABLED`), as the owner decided on 2026-12-21. To switch the demo off, set it to `false` there and release. Then `/auth/demo` answers "not found" and open demo sessions end with their next request.
@@ -359,7 +433,7 @@ Run each command in the release task, as in [changing a company](#changing-a-com
 
 `--reason` goes into the audit log, which stays after the purge. Write the date and the channel of the request, not the name or address of a person.
 
-To cancel within the 30 days, run `npm run company:close -- <slug> --cancel --reason <request>`. The company is `active` again, and nothing is deleted. Emails that fell into the closing were not sent and are not sent later: tell the owner to use "Send again" on an issued invoice and "Invite again" for an invited member (#325).
+To cancel within the 30 days, run `npm run company:close -- <slug> --cancel --reason <request>`. The company is `active` again, and nothing is deleted. Emails that fell into the closing were not sent and are not sent later: tell the owner to use "Send again" on an issued invoice and "Invite again" for an invited member (#325). A quote still `sent` that got no PDF during the closing gets it now, and no email (#571). To email it, the owner revises the quote, which sends the new revision.
 
 What the purge deletes:
 

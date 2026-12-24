@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
-import { expectNoAxeErrors, freshRecord, mockErrorOnce, scrollsSideways, signIn } from "./helpers";
+import { expectNoAxeErrors, freshRecord, mockErrorOnce, scrollsSideways, signIn, toasts } from "./helpers";
 
 // MVP-F8, the page of a specialist, on the mock. Dina Roy is the specialist of alpha. A test that reports a visit makes
 // its own with freshRecord, so a retry finds it as it was; her seed visit of today at 11:30 is for the tests
@@ -33,7 +33,7 @@ async function step(page: Page, name: string, status: string) {
   const button = page.getByRole("button", { name, exact: true });
   await expectTouchable(button);
   await button.click();
-  await expect(page.getByRole("status").getByText(`${name}: saved.`)).toBeVisible();
+  await expect(toasts(page).getByText(`${name}: saved.`)).toBeVisible();
   await expect(page.getByText(status, { exact: true }).first()).toBeVisible();
 }
 
@@ -56,7 +56,7 @@ test("a specialist starts on My visits and reports a whole visit with one large 
   // A double tap, as on a phone in a hurry, keeps and sends one step: a second one would be refused and stop the rest.
   const sent = sentSteps(page);
   await page.getByRole("button", { name: "On my way", exact: true }).dblclick();
-  await expect(page.getByRole("status").getByText("On my way: saved.").first()).toBeVisible();
+  await expect(toasts(page).getByText("On my way: saved.").first()).toBeVisible();
   await expect(page.getByText("On the way", { exact: true }).first()).toBeVisible();
   await step(page, "Arrived", "Arrived");
   await step(page, "Start", "In progress");
@@ -69,7 +69,7 @@ test("a specialist starts on My visits and reports a whole visit with one large 
   await expect(dialog.getByText(/^Balance of the order: \$\d/)).toBeVisible();
   await dialog.getByLabel("Note for the office").fill("Cleared the drain under the sink.");
   await dialog.getByRole("button", { name: "Finish" }).click();
-  await expect(page.getByRole("status").getByText("Finish: saved.")).toBeVisible();
+  await expect(toasts(page).getByText("Finish: saved.")).toBeVisible();
   await expect(page.getByText("Nothing is left to do on this visit.")).toBeVisible();
 
   await page.getByRole("link", { name: "Back to my visits" }).click();
@@ -90,7 +90,7 @@ test("skipping steps and a customer who is not there need the menu and a reason"
   await expect(dialog.getByText("Fill this in.")).toBeVisible();
   await dialog.getByLabel("Reason").fill("Nobody opened the door, called twice.");
   await dialog.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("status").getByText("Customer absent: saved.")).toBeVisible();
+  await expect(toasts(page).getByText("Customer absent: saved.")).toBeVisible();
   await expect(page.getByText("No show", { exact: true }).first()).toBeVisible();
 });
 
@@ -163,7 +163,7 @@ test("starting a visit before its day asks first, and nothing is sent until the 
 
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await page.getByRole("dialog", { name: "Start on another day?" }).getByRole("button", { name: "Start now" }).click();
-  await expect(page.getByRole("status").getByText("Start: saved.")).toBeVisible();
+  await expect(toasts(page).getByText("Start: saved.")).toBeVisible();
   await expect.poll(() => sent.map((entry) => entry.name)).toEqual(["WorkStart"]);
 });
 
@@ -175,7 +175,7 @@ test("after the start a specialist adds a photo, a note and the cash taken", asy
   await expect(page.getByText("Photos, notes and payments can be added from the start of the visit until the end of its day.")).toBeVisible();
   await page.getByRole("button", { name: "More steps" }).click();
   await page.getByRole("button", { name: "Start", exact: true }).click();
-  await expect(page.getByRole("status").getByText("Start: saved.")).toBeVisible();
+  await expect(toasts(page).getByText("Start: saved.")).toBeVisible();
 
   const notes = page.getByRole("region", { name: "Notes and photos" });
   await notes.getByLabel("Add photo").setInputFiles({ name: "meter.png", mimeType: "image/png", buffer: PNG });
@@ -198,7 +198,7 @@ test("after the start a specialist adds a photo, a note and the cash taken", asy
   await payment.getByLabel("Amount").fill("20.00");
   await payment.getByLabel("Paid by").selectOption("CASH");
   await payment.getByRole("button", { name: "Record payment" }).click();
-  await expect(page.getByRole("status").getByText("$20.00 was recorded.")).toBeVisible();
+  await expect(toasts(page).getByText("$20.00 was recorded.")).toBeVisible();
   // The field offers the new balance, not the amount just paid, so a second tap does not pay it twice.
   await expect(balanceLine).not.toHaveText(before!);
   const balance = (await balanceLine.textContent())!.replace(/^Balance of the order: \$/, "").replace(/,/g, "");
