@@ -1,3 +1,8 @@
+import { addDays, zonedToUtc } from "@/platform/time/zones";
+
+/** The first minute of a day. */
+const DAY_START = "00:00";
+
 // Spreading a payment over open invoices (MVP-F9): the oldest due first, each up to its balance. The person can change
 // the parts; their sum must be the payment.
 
@@ -49,4 +54,14 @@ export async function allPages<Node>(fetchPage: (after: string | null) => Promis
     after = page.pageInfo.endCursor ?? null;
   }
   return null;
+}
+
+/**
+ * The instants of the dashboard's days in the zone of the company (#433): from the start of the first day to the start
+ * of the day after the last, as `ownerDashboard` reads its period. Null if a day does not exist in the zone.
+ */
+export function paymentsPeriodOf(days: { from: string; to: string }, zone: string): { from: string; to: string } | null {
+  const from = zonedToUtc(days.from, DAY_START, zone);
+  const to = zonedToUtc(addDays(days.to, 1), DAY_START, zone);
+  return from && to ? { from: from.toISOString(), to: to.toISOString() } : null;
 }

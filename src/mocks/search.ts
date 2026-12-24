@@ -5,7 +5,7 @@ import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import type { MockRecord, Store } from "./store";
 
-// The mock of `search` of PILOT-B10, for the search in the top bar of PILOT-F9. It keeps what the page shows: at most 5
+// The mock of `search` of PILOT-B10, with quotes, for the search in the top bar of PILOT-F9. It keeps what the page shows: at most 5
 // of each kind, only kinds that the role may read, the range of the role through the lists of the other mocks, and an
 // exact number such as SO-1 first.
 
@@ -68,6 +68,17 @@ export function searchResolvers(deps: SearchDeps) {
         for (const lead of leads.slice(0, SEARCH_PER_KIND)) {
           const label = String(lead.contactName ?? (customerName(lead) || null) ?? lead.contactPhone ?? lead.contactEmail ?? lead.id);
           found.push({ type: "LEAD", id: lead.id, label, detail: (lead.contactPhone ?? lead.contactEmail ?? null) as string | null, exact: false });
+        }
+      }
+      if (session.can("quote.read")) {
+        // As on the server: one line per number, the revision that replaced the others.
+        const quotes = store
+          .all("Quote")
+          .filter((quote) => quote.status !== "SUPERSEDED")
+          .filter((quote) => (numberPiece(text) ? String(quote.number).toLowerCase().includes(lower) : customerName(quote).toLowerCase().includes(lower)))
+          .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+        for (const quote of firstOf(quotes, number)) {
+          found.push({ type: "QUOTE", id: quote.id, label: String(quote.number), detail: customerName(quote), exact: quote.number === number });
         }
       }
       if (session.can("order.read")) {

@@ -89,6 +89,7 @@
     "groups": {
       "CUSTOMER": "Customers",
       "LEAD": "Leads",
+      "QUOTE": "Quotes",
       "SALES_ORDER": "Orders",
       "INVOICE": "Invoices",
       "CONVERSATION": "Conversations"
@@ -96,6 +97,7 @@
     "kinds": {
       "CUSTOMER": "Customer",
       "LEAD": "Lead",
+      "QUOTE": "Quote",
       "SALES_ORDER": "Order",
       "INVOICE": "Invoice",
       "CONVERSATION": "Conversation"
@@ -615,6 +617,7 @@
       "tax": "Tax",
       "team": "Team"
     },
+    "progress": "{done} of {total} done",
     "later": "You can change everything later.",
     "allDone": "Everything is set up. You can close this list.",
     "close": "Close the list",
@@ -1380,7 +1383,8 @@
       "confirm": "Plan visit",
       "chooseFirst": "Choose a time first.",
       "servicesFirst": "Choose the services first; the free times follow their duration."
-    }
+    },
+    "activeStatuses": "Active: confirmed, in progress or on hold"
   },
   "newOrder": {
     "noLocation": "Every location is archived. Restore one in Settings → Locations to create an order.",
@@ -1914,6 +1918,7 @@
   },
   "payments": {
     "title": "Payments",
+    "refundedPart": "{amount} refunded",
     "record": "Record payment",
     "recordTitle": "Record payment",
     "customer": "Customer",
@@ -1954,7 +1959,9 @@
     "takenBack": "The payment was taken back.",
     "empty": "No payments yet.",
     "emptyHint": "Payments recorded on invoices, orders and customers are listed here.",
-    "recordedToast": "The payment was recorded."
+    "recordedToast": "The payment was recorded.",
+    "receivedIn": "Received from {from} to {to}",
+    "anyDay": "All payments"
   },
   "inbox": {
     "title": "Inbox",
@@ -2050,7 +2057,7 @@
       "online_booking": "{name} changed a booking online",
       "lead_new": "New lead from the chat: {name}",
       "approval_needed": "Quote {number} waits for approval",
-      "quote_answered": "The customer answered quote {number}",
+      "quote_answered": "Quote {number} has an answer, or it ended",
       "payment_problem": "Payment {number} needs attention",
       "message_failed": "{name} was not reached",
       "knowledge_failed": "The document {name} cannot be read",
@@ -2097,7 +2104,7 @@
       "online_booking": "A customer changes a booking online",
       "lead_new": "A new lead comes from the chat",
       "approval_needed": "A quote waits for approval",
-      "quote_answered": "A customer answers your quote",
+      "quote_answered": "A customer answers your quote, or it ends",
       "payment_problem": "A payment needs attention",
       "message_failed": "A message to a customer fails",
       "knowledge_failed": "A document for the assistant cannot be read",
@@ -2570,6 +2577,10 @@
     "done": "You get no more reminders by email from {company}.",
     "notFoundTitle": "Link not found",
     "notFound": "This link does not work."
+  },
+  "lists": {
+    "location": "Location",
+    "allLocations": "All locations"
   },
   "moneyBack": {
     "amount": "Amount",

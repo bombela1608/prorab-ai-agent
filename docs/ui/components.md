@@ -69,8 +69,8 @@ Views of one record, kept in the URL. Sized by the width of their row, not of th
 
 Touch height follows the screen width; text size follows the row width.
 
-- Props: `items`, `value`
-- States: with counter
+- Props: `items`, `value`; an item can have a `count` and a `tone` (`danger`, `warning`)
+- States: with counter. The counter of the open view is brand; a counter with a tone takes its colour while it is above zero, such as overdue invoices (danger) or quotes to approve (warning).
 
 ### Drawer
 
@@ -92,6 +92,14 @@ Progress of a longer flow or a workflow.
 
 - Props: `steps`, `current`
 - States: done, current, next, failed
+- A rail joins the marks: success after a done step, the border colour after the others. The current mark has a soft brand halo.
+
+### ProgressRing
+
+How much of a list is done, as a ring that fills in the success colour around the number done, such as the setup steps on the start page and Getting started on the dashboard.
+
+- Props: `done`, `total`, `size` (`md`, `lg`, or `fluid`: md on a phone, lg from 640 px)
+- Decoration, hidden from screen readers: the same count always stands next to it in words.
 
 ## Data display
 
@@ -151,6 +159,22 @@ The initials of a person in a soft circle, as in the account menu, at the start 
 - Props: `name`
 - At most two letters. The same name always gets the same tone (brand, success, warning or muted), each at WCAG AA contrast.
 - Decoration, hidden from screen readers: the name is always next to it.
+
+### RowIcon
+
+The icon of a row in a list, in a soft tile of its tone, such as a quote, a late task or a record that waits.
+
+- Props: `tone` (`brand`, `warning`, `danger`, `success`), the icon as children
+- Decoration, hidden from screen readers: the text of the row says what it is.
+
+### Avatar
+
+The initials of a person in a soft circle, as in the account menu, at the start of a row that names a person.
+
+- Props: `name`
+- At most two letters. The same name always gets the same tone (brand, success, warning or muted), each at WCAG AA contrast.
+- Decoration, hidden from screen readers: the name is always next to it.
+- `AvatarName`: a smaller circle before the name, for the customer or lead of a row in a list (leads list, customers, quotes, invoices). Not on the cards of the leads board: their column is too narrow on a phone.
 
 ### RowIcon
 

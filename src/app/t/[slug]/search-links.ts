@@ -8,15 +8,17 @@ import { conversationHref } from "./inbox/inbox-shared";
 import { invoiceHref } from "./invoices/invoice-paths";
 import { leadHref } from "./leads/lead-shared";
 import { orderHref } from "./orders/order-paths";
+import { quoteHref } from "./quotes/quote-paths";
 
 // Links and groups of the search in the top bar (PILOT-F9).
 
 type Result = SearchQuery["search"][number];
 
-/** The page of each kind that the search finds. A kind without a page here, such as quotes before PILOT-F4, is left out. */
+/** The page of each kind that the search finds. A kind without a page here is left out. */
 const PAGES: Record<string, (slug: string, id: string) => string> = {
   CUSTOMER: customerHref,
   LEAD: leadHref,
+  QUOTE: quoteHref,
   SALES_ORDER: orderHref,
   INVOICE: invoiceHref,
   CONVERSATION: (slug, id) => conversationHref(slug, id),

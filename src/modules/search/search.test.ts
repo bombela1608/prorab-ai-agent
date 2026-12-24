@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { CREATED_EVENT, SALES_ORDER } from "@/platform/transitions";
+import { createdWith } from "../../../test/history";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { SEARCH_PER_KIND } from "./parts";
 
@@ -61,6 +62,17 @@ async function orders(rows: { customerId: string; number: string }[]) {
 
 const order = async (customerId: string, number: string) => (await orders([{ customerId, number }]))[0];
 
+/** A quote straight in the database with its created step, made by a member, or by nobody in particular. */
+async function quote(input: { customerId: string; number: string; revision?: number; status?: string; createdById?: string | null; tenantId?: string; locationId?: string }) {
+  const id = newId();
+  const tenantId = input.tenantId ?? company.id;
+  const status = input.status ?? "sent";
+  const money = { subtotal: BigInt(10_000), taxTotal: BigInt(0), total: BigInt(10_000), currency: "USD" };
+  const data = { id, tenantId, number: input.number, revision: input.revision ?? 1, customerId: input.customerId, locationId: input.locationId ?? locationId, status, validUntil: new Date("2027-12-31T00:00:00Z"), createdByType: "member", createdById: input.createdById ?? null, ...money };
+  await createdWith(owner, { tenantId, entityType: "quote", id, status, occurredAt: new Date() }, owner.quote.create({ data }));
+  return id;
+}
+
 afterAll(async () => {
   await owner.$disconnect();
 });
@@ -88,6 +100,37 @@ describe("search", () => {
     expect((await found("numberly")).filter((entry) => entry.type === "SALES_ORDER")).toHaveLength(2);
   });
 
+  it("finds a quote by its number exactly and first, and others by the name of the customer, one line per number", async () => {
+    const quinn = await customer("Quinn Quotewell");
+    const replaced = await quote({ customerId: quinn, number: "Q-8001", status: "superseded" });
+    const current = await quote({ customerId: quinn, number: "Q-8001", revision: 2 });
+    const other = await quote({ customerId: quinn, number: "Q-80012", status: "draft" });
+    const answer = await found("q-8001");
+    expect(answer[0]).toEqual({ type: "QUOTE", id: current, label: "Q-8001", detail: "Quinn Quotewell" });
+    const quotes = (await found("quotewell")).filter((entry) => entry.type === "QUOTE").map((entry) => entry.id);
+    expect(quotes.sort()).toEqual([current, other].sort());
+    expect(quotes).not.toContain(replaced);
+  });
+
+  it("finds for a specialist only the quotes they made, as the quote pages, and never those of another company", async () => {
+    const tess = await createLogin(owner, "Tess Specialist");
+    const { membershipId } = await addMember(owner, company.id, tess, "specialist");
+    const someone = await customer("Pippa Proposal");
+    const theirs = await quote({ customerId: someone, number: "Q-8101", createdById: membershipId });
+    await quote({ customerId: someone, number: "Q-8102" });
+    expect((await found("Q-81", tess)).map((entry) => entry.id)).toEqual([theirs]);
+    expect((await run("Q-8102", tess)).errors).toBeUndefined();
+    expect(await found("Q-8102", tess)).toEqual([]);
+    // Another company with a quote of the same number and customer name.
+    const other = await createStaffCompany(owner, await createLogin(owner, "Olga Other"));
+    const otherLocation = (await owner.location.findFirstOrThrow({ where: { tenantId: other.id } })).id;
+    const stranger = newId();
+    await owner.customer.create({ data: { id: stranger, tenantId: other.id, kind: "person", displayName: "Pippa Proposal" } });
+    const foreign = await quote({ customerId: stranger, number: "Q-8101", tenantId: other.id, locationId: otherLocation });
+    expect((await found("Q-8101")).map((entry) => entry.id)).not.toContain(foreign);
+    expect((await found("proposal")).map((entry) => entry.id)).not.toContain(foreign);
+  });
+
   it("gives at most 5 of each kind, and nothing for fewer than 2 characters", async () => {
     for (let index = 0; index < SEARCH_PER_KIND + 2; index += 1) await customer(`Many Manyfold ${index}`);
     expect((await found("manyfold")).filter((entry) => entry.type === "CUSTOMER")).toHaveLength(SEARCH_PER_KIND);
@@ -109,7 +152,7 @@ describe("search", () => {
     await owner.customer.createMany({ data: customers });
     const bulk = Array.from({ length: 50_000 }, (_, index) => ({ customerId: customers[index % customers.length].id, number: `SO-${100_000 + index}` }));
     for (let start = 0; start < bulk.length; start += BULK_PART) await orders(bulk.slice(start, start + BULK_PART));
-    await owner.$executeRawUnsafe("analyze customer, customer_contact, sales_order, lead, invoice, conversation");
+    await owner.$executeRawUnsafe("analyze customer, customer_contact, sales_order, lead, quote, invoice, conversation");
     await run("Bulk Person 9999");
     const timings: number[] = [];
     // The best of a few runs per text: the full suite runs files side by side, and a busy machine is not the search.

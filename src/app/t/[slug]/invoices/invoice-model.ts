@@ -27,9 +27,13 @@ export const isInvoiceView = (value: unknown): value is InvoiceView => typeof va
 /** The address of the open invoices due on one calendar day (PILOT-F7.D17). */
 export const DUE_PARAM = "due";
 
-/** The filter of a view, with the day the invoices are due when the address names one. */
-export function viewVariables(view: InvoiceView, due: string | null): { status?: InvoiceStatus[]; overdue?: boolean; due?: { from: string; to: string } } {
-  return due ? { ...INVOICE_VIEWS[view], due: { from: due, to: due } } : INVOICE_VIEWS[view];
+/** The filter of a view, with the day the invoices are due and the location when the address names them (#433). */
+export function viewVariables(
+  view: InvoiceView,
+  due: string | null,
+  locationId: string | null = null,
+): { status?: InvoiceStatus[]; overdue?: boolean; due?: { from: string; to: string }; locationId?: string } {
+  return { ...INVOICE_VIEWS[view], ...(due ? { due: { from: due, to: due } } : {}), ...(locationId ? { locationId } : {}) };
 }
 
 /** The list opens with Overdue if there are any, otherwise with Open. */
