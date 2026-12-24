@@ -258,6 +258,9 @@
     "wrong_type": "Use a PNG or JPEG file.",
     "too_large": "The file is larger than 1 MB.",
     "not_matching": "The file content does not match its type. Use a PNG or JPEG picture.",
+    "invoice_required": "The payment is on several invoices. Choose the invoice that the money comes from.",
+    "not_refundable": "This payment cannot be refunded any more. Load the page again to see its state.",
+    "more_than_left": "The amount is more than is left to give back or to credit.",
     "messages_off": "Messages to customers are off. Switch them on in the settings first.",
     "postal_code_taken": "Another location lists some of these postal codes. Remove them there or here."
   },
@@ -2573,6 +2576,68 @@
   "lists": {
     "location": "Location",
     "allLocations": "All locations"
+  },
+  "moneyBack": {
+    "amount": "Amount",
+    "reason": "Reason",
+    "cancel": "Cancel",
+    "atMost": "At most {amount}.",
+    "methods": {
+      "CARD": "card",
+      "WALLET": "wallet",
+      "CASH": "cash",
+      "CHECK": "check",
+      "BANK": "bank transfer"
+    },
+    "refund": {
+      "title": "Refund to {customer}",
+      "about": "Payment of {amount} by {method} on {date}, for invoice {invoice}. {refundable} can be given back.",
+      "question": "Does the customer still owe this amount?",
+      "no": "No. The invoice gets smaller.",
+      "noDetail": "A credit note of {creditNote} is made. Balance afterwards: {balance}",
+      "yes": "Yes. The invoice is open again.",
+      "yesDetail": "Balance afterwards: {balance}",
+      "unchanged": "The invoice does not change. Balance afterwards: {balance}",
+      "fromCredit": "{amount} of it is the credit of the customer, so it does not change the invoice.",
+      "card": "The money goes back to the card within 5 to 10 days. This cannot be undone.",
+      "byHand": "Give the money back by {method} yourself. The refund counts at once and cannot be undone.",
+      "submit": "Refund {amount}",
+      "submitPlain": "Refund"
+    },
+    "creditNote": {
+      "title": "Credit note for {number}",
+      "amount": "Amount, tax included",
+      "after": "The invoice afterwards",
+      "earlier": "Earlier credit notes",
+      "this": "Credit note",
+      "credit": "Credit of customer",
+      "becomesCredit": "The invoice is already paid. The {amount} stay as credit of {customer}. You can use it on another invoice or refund it.",
+      "submit": "Issue credit note"
+    },
+    "writeOff": {
+      "title": "Will {number} not be paid?",
+      "consequence": "The invoice ends, and its balance of {balance} no longer counts as unpaid. If the customer pays later, the invoice is marked paid.",
+      "submit": "Will not be paid"
+    }
+  },
+  "customerMessages": {
+    "title": "Customer messages",
+    "intro": "Invoices and quotes that you send always go to your customers. These switches decide whether customers also get visit messages, reminders and receipts. Turn them on only when you agree that your real customers get these messages.",
+    "ownerOnly": "Only the owner can turn customer messages on or off.",
+    "turnedOn": "{name}: on. Real customers now get these messages.",
+    "turnedOff": "{name}: off. Customers no longer get these messages.",
+    "messages": {
+      "title": "Emails and texts to customers",
+      "what": "Visit confirmations and changes, visit reminders and invoice reminders, by text or email.",
+      "offNote": "Off: no visit message or reminder goes to any customer. Invoices and quotes you send still go out. The reminder switches below count only when this is on.",
+      "onNote": "On: your real customers get emails and texts from your company, as the reminder switches below allow."
+    },
+    "receipts": {
+      "title": "Receipts of payments",
+      "what": "An email with the receipt and its PDF to the customer for every payment you receive.",
+      "offNote": "Off: receipts are made and kept, but none is emailed to a customer.",
+      "onNote": "On: every customer who pays gets their receipt by email."
+    }
   },
   "assistant": {
     "title": "AI assistant",

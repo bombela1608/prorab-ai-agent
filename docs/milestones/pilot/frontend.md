@@ -214,7 +214,7 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 
 As an owner, I let customers pay by card and correct mistakes.
 
-**Status:** Not started · **Needs:** F4
+**Status:** In progress. Built, as parts with their stories at 1280 and 390 px and the mock (#388): the refund with "Does the customer still owe this amount?" and the balance after each answer, the credit note with the invoice afterwards and the credit of the customer, and "Will not be paid" with its reason. Open: these parts on `/invoices/[id]` once PILOT-B5 builds `paymentRefund`, `creditNoteIssue` and `invoiceWriteOff`, and the rest of the story · **Needs:** F4
 
 **Read first:** [PILOT-B5](backend.md#pilot-b5-card-payments), [payment workflow](../../state-machines.md#payment); wireframes [Stripe](../../wireframes/stripe-connect.svg), [refund](../../wireframes/refund.svg), [credit note](../../wireframes/credit-note.svg), [deposit](../../wireframes/deposit.svg), [invoice for the customer](../../wireframes/invoice-public.svg), [payments](../../wireframes/payments.svg)
 
@@ -324,6 +324,7 @@ Operations: `ownerDashboard`, `customerImport`, `importJob`, `customerMerge`, `c
 - Settings for reminders and for the company's phone number and mailbox.
 - The number shows where the registration with the carriers stands and what is missing. Until then the page says that messages go by email.
 - Reminders can be switched off, separately for visits and invoices. The page shows each message with example data in both languages.
+- "Customer messages" above them has two switches: emails and texts to customers (`messages.send`, PILOT-B8) and receipts of payments (`receipts.send`, PILOT-B5). Both are off by default, and each says that turning it on reaches real customers. Only the owner switches them; others read whether each is on. A switch shows only when the server has its setting.
 
 **Decided**
 - Numbers on the dashboard come from the same queries as the lists they open.
@@ -340,6 +341,7 @@ Operations: `ownerDashboard`, `customerImport`, `importJob`, `customerMerge`, `c
 - The import accepts CSV files of up to 10,000 rows.
 - The preview is made in the browser. The server checks each row again.
 - The times of the reminders are fixed in the pilot.
+- Turning customer messages on is the owner's decision, as closing the company is, so the switches need `tenant.close`, not `tenant.manage`. Both stay off until Eugene decides.
 
 **Not here:** Charts, reports with periods and export (v1.0), own texts for messages.
 

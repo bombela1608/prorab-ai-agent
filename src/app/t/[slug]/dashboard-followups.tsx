@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { AlarmClock } from "lucide-react";
+import { Avatar } from "@/ui/avatar";
+import { RowIcon } from "@/ui/row-icon";
 import type { FollowUpsQuery } from "@/generated/graphql/staff";
 import { DashboardBlock, type DashboardBlockState } from "@/ui/dashboard-block";
 import { t } from "@/ui/messages";
@@ -53,10 +56,13 @@ export function FollowUps({ slug, leads, tasks, now, canAddTask, state = "ready"
             const name = leadName(lead);
             return (
               <li key={lead.id} className={ROW}>
-                <Link href={leadHref(slug, lead.id)} className="flex min-h-control-touch min-w-0 flex-col justify-center hover:underline">
+                <Link href={leadHref(slug, lead.id)} className="flex min-h-control-touch min-w-0 items-center gap-3 hover:underline">
+                  <Avatar name={name} />
+                  <span className="flex min-w-0 flex-col">
                   <span className="font-medium text-text">{name}</span>
                   <span className="text-sm text-text-muted">
                     {[lead.customer?.displayName, lead.stage.name, daysText(daysSince(lead.updatedAt, now))].filter(Boolean).join(" · ")}
+                  </span>
                   </span>
                 </Link>
                 {canAddTask && (
@@ -70,10 +76,15 @@ export function FollowUps({ slug, leads, tasks, now, canAddTask, state = "ready"
           })}
           {late.map((task) => (
             <li key={task.id} className={ROW}>
-              <Link href={(task.subject && recordHref(slug, task.subject)) ?? tasksHref(slug)} className="flex min-h-control-touch min-w-0 flex-col justify-center hover:underline">
+              <Link href={(task.subject && recordHref(slug, task.subject)) ?? tasksHref(slug)} className="flex min-h-control-touch min-w-0 items-center gap-3 hover:underline">
+                <RowIcon tone="warning">
+                  <AlarmClock size={18} />
+                </RowIcon>
+                <span className="flex min-w-0 flex-col">
                 <span className="font-medium text-text">{task.title}</span>
                 <span className="text-sm text-text-muted">
                   {[task.subject?.label, lateText(Math.max(1, daysSince(task.dueAt!, now)))].filter(Boolean).join(" · ")}
+                </span>
                 </span>
               </Link>
             </li>
