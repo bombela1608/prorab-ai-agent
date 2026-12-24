@@ -140,6 +140,13 @@ export const STEP_COST_HOLD_USD = 0.02;
 /** A hold older than this counts no more: its run has ended long ago, as when its worker stopped. */
 export const COST_HOLD_LIFE_MS = 2 * ANSWER_TIME_MS;
 /**
+ * A run whose clock is further than this from the real one runs on a replayed clock, as in the build of a demo copy. It
+ * saves its cost on another day, which today's limit never counts, so only the written model of a demo build, whose
+ * cost is not real money, may cost on one (review of #726).
+ */
+export const REPLAYED_CLOCK_MS = COST_HOLD_LIFE_MS;
+export const REPLAYED_COST_ERROR = "Only the build of a demo copy may save a cost on a replayed clock.";
+/**
  * The longest summary of `request_person`. The model writes it from text of the customer, so it can carry words meant to
  * mislead staff; short, it stays a few sentences, and the inbox shows it as plain text labelled as written by AI
  * (review of #686).
