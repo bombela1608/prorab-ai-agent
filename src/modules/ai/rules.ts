@@ -108,7 +108,7 @@ export const ANSWER_TOKENS_MAX = 600;
  * The version of the rules that the run gives the model, stored in `ai_run.prompt_version`. Raise it when the text of
  * the rules or of a tool changes, so results of runs can be compared by version.
  */
-export const PROMPT_VERSION = "b3.3-1";
+export const PROMPT_VERSION = "b3.4-1";
 
 /** Times offered online start at the earliest this many hours from now (PILOT-B3, booking). */
 export const ONLINE_EARLIEST_HOURS = 2;

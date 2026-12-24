@@ -46,7 +46,7 @@ export function Steps({ label, steps }: StepsProps) {
         return (
           <li key={step.key} aria-current={step.state === "current" ? "step" : undefined}>
             {step.href ? (
-              <Link href={step.href} className="flex min-h-control items-center gap-3 rounded-control px-2 py-1 hover:bg-surface-muted">
+              <Link href={step.href} className="flex min-h-control-touch lg:min-h-control items-center gap-3 rounded-control px-2 py-1 hover:bg-surface-muted">
                 {text}
               </Link>
             ) : (

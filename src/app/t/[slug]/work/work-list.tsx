@@ -21,7 +21,7 @@ function VisitCard({ slug, visit, zone }: { slug: string; visit: WorkVisit; zone
     <li>
       <Link
         href={workVisitHref(slug, visit.id)}
-        className="flex min-h-control items-center gap-3 rounded-card border border-border bg-surface p-4 text-text hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-focus"
+        className="flex min-h-control-touch lg:min-h-control items-center gap-3 rounded-card border border-border bg-surface p-4 text-text hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-focus"
       >
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="font-semibold">

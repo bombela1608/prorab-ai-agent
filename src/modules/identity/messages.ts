@@ -8,7 +8,7 @@ import { HOUR_MS } from "@/platform/time/units";
 // See MVP-B3 in docs/milestones/mvp/backend.md.
 
 /** The emails of a login, as in the table of MVP-B3. */
-export const TEMPLATES = ["verify-email", "already-registered", "reset-password", "password-changed", "email-changed", "invitation"] as const;
+export const TEMPLATES = ["verify-email", "already-registered", "reset-password", "password-changed", "email-changed", "invitation", "customer-sign-in"] as const;
 export type Template = (typeof TEMPLATES)[number];
 
 /** The link of an email: the purpose of its token in auth_token, and the page it opens. */
@@ -48,6 +48,8 @@ export interface MessagePayload {
   tenantId?: string;
   /** The link of a sign-up: the page of the app to open after confirming, as safeReturnTo allows it (#169). */
   next?: string;
+  /** The sign-in of a customer (PILOT-B7): the address of the company; the id of the email is that of its token. */
+  slug?: string;
 }
 
 /**
