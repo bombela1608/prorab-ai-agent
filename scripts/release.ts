@@ -8,6 +8,7 @@
 //      may not list tasks, so the next release could not wait for it
 // The first release creates the services without tasks, prepares the database, then starts them.
 // `npm run release -- --back <commit>` starts an older image again, without migrations. docs/operations.md has the rest.
+// `npm run release -- staging|production` names the target; production is the default (scripts/release-target.ts).
 import { execFileSync, spawnSync } from "node:child_process";
 import { Resolver } from "node:dns/promises";
 import { appendFileSync, readFileSync } from "node:fs";
@@ -32,6 +33,7 @@ import {
   type TaskJob,
   type TaskState,
 } from "./release-task";
+import { productionRefusal, releaseTargetOf, REQUIRE_STAGING_VARIABLE, STAGING_NOT_BUILT, STAGING_STACK, STAGING_VERSION_OUTPUT, stagingRequired } from "./release-target";
 import { checkDemo, checkHealth, checkRelease, demoAfterBuildLine, releaseOutcome, reportLines, summary } from "./release-check";
 import { readStackOutputs, type Outputs } from "./stack-outputs";
 
@@ -238,6 +240,7 @@ function commit(): string {
 }
 
 async function main() {
+  if (releaseTargetOf(process.argv.slice(2)) === "staging") throw new Error(STAGING_NOT_BUILT);
   const back = process.argv.indexOf("--back");
   const alarmEmail = process.env[ALARM_EMAIL_VARIABLE];
   if (!alarmEmail) throw new Error(`Set ${ALARM_EMAIL_VARIABLE} to the address that gets the alarms.`);
@@ -259,6 +262,12 @@ async function main() {
   }
 
   const tag = commit();
+  // Going back above starts a version that was released before, so only a new version needs staging.
+  const refusal = productionRefusal(tag, stagingRequired(process.env[REQUIRE_STAGING_VARIABLE]), () => {
+    const staging = stackOutputs(STAGING_STACK);
+    return staging && (staging[STAGING_VERSION_OUTPUT] ?? "");
+  });
+  if (refusal) throw new Error(refusal);
   deploy(BASE_STACK);
   const base = stackOutputs(BASE_STACK)!;
   if (!(await nameServersMoved(base))) {

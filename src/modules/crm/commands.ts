@@ -259,6 +259,35 @@ export async function customerForLead(scope: CommandScope, lead: { contactName: 
   return customerId;
 }
 
+/**
+ * The customer of a booking in the chat (PILOT-B3), with the address of the visit. A verified customer of the chat gets
+ * the order: their name and contacts stay, and the address is added. Otherwise a new customer is always made, and
+ * `known` names the customer that has the same phone or email, so the office can merge them; nothing is added to it.
+ * Cost: one read of the known customer, the inserts of the customer, contacts and address.
+ */
+export async function customerFromChat(
+  scope: CommandScope,
+  input: { verifiedCustomerId: string | null; name: string; phone: string; email: string | null; address: Record<string, unknown> | null },
+): Promise<{ customerId: string; addressId: string | null; known: string | null }> {
+  const { tx, tenantId, now } = scope;
+  const addAddress = async (customerId: string) => {
+    if (!input.address) return null;
+    const addressId = newId();
+    await tx.customerAddress.create({ data: { id: addressId, tenantId, customerId, address: input.address as object, createdAt: now, updatedAt: now } });
+    return addressId;
+  };
+  if (input.verifiedCustomerId) return { customerId: input.verifiedCustomerId, addressId: await addAddress(input.verifiedCustomerId), known: null };
+  const contacts = [
+    { kind: "phone", value: input.phone, valueNormalized: input.phone },
+    ...(input.email ? [{ kind: "email", value: input.email, valueNormalized: input.email }] : []),
+  ];
+  const known = await knownCustomer(scope, contacts, null);
+  const customerId = newId();
+  await tx.customer.create({ data: { id: customerId, tenantId, kind: "person", displayName: input.name, createdAt: now, updatedAt: now } });
+  await writeContacts(scope, customerId, contacts.map((contact) => ({ ...contact, name: null, isPrimary: true })));
+  return { customerId, addressId: await addAddress(customerId), known: known?.id ?? null };
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Leads
 

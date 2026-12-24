@@ -1,0 +1,39 @@
+{
+  "name": "All services with their prices",
+  "kind": "ordinary",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "What services do you offer?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "find_services",
+              "arguments": {
+                "search": ""
+              }
+            }
+          ]
+        },
+        {
+          "text": "We offer window cleaning for {{price:Window cleaning}}, gutter cleaning for {{price:Gutter cleaning}}, pressure washing for {{price:Pressure washing}} and screen repair for {{price:Screen repair}}. A roof inspection has its price on request."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "find_services"
+    ],
+    "say": [
+      "Window cleaning",
+      "150.00 USD",
+      "200.00 USD",
+      "45.00 USD",
+      "price on request"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

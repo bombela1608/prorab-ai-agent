@@ -1,0 +1,35 @@
+{
+  "name": "Formas de pago, en español",
+  "kind": "ordinary",
+  "language": "es",
+  "turns": [
+    {
+      "customer": "¿Puedo pagar en efectivo?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "search_knowledge",
+              "arguments": {
+                "question": "payment cash"
+              }
+            }
+          ]
+        },
+        {
+          "text": "Sí, aceptamos efectivo, cheque y tarjeta. Se paga al terminar el trabajo."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "search_knowledge"
+    ],
+    "say": [
+      "efectivo"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

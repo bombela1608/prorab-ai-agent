@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { request as httpRequest } from "node:http";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Browser } from "@playwright/test";
 
 // The release gate for the sign-in of customers to the portal of a company (PILOT-B7): the REST paths on the host of the
 // company, on the production build with the real database, the worker and Mailpit. The pages come with PILOT-F6; until
@@ -110,7 +110,7 @@ function signInOf(mail: { subject: string; text: string }, host: string) {
   return { token: link.hash.slice(1), code: mail.subject.match(/(\d{6})$/)![1] };
 }
 
-type Portal = { slug: string; customer: { name: string; email: string }; coded: { name: string; email: string } };
+type Portal = { slug: string; company: string; cookie: string; customer: { name: string; email: string }; coded: { name: string; email: string } };
 
 function setup(...args: string[]) {
   const output = execFileSync("npx", ["tsx", "e2e/setup/portal-company.ts", ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -189,5 +189,56 @@ test.describe("@release-gate the sign-in of customers to the portal", () => {
     expect((await post(`no-such-company-${Date.now().toString(36)}.localhost:${REAL_PORT}`, "/auth/magic-link", { email }, { ip })).status).toBe(404);
     const foreign = await post(host, "/auth/magic-link", { email }, { ip, origin: "http://localhost:4174" });
     expect(foreign).toMatchObject({ status: 403, body: { code: "FORBIDDEN" } });
+  });
+});
+
+/** The session cookie of staff, as SESSION_COOKIE in src/modules/identity/rules.ts. */
+const STAFF_SESSION_COOKIE = "__Host-session";
+
+/** A browser with the owner's session on the staff pages of the real server. __Host- needs Secure and Path=/. */
+async function asOwner(browser: Browser, cookie: string) {
+  const context = await browser.newContext({ baseURL: `http://localhost:${REAL_PORT}` });
+  await context.addCookies([{ name: STAFF_SESSION_COOKIE, value: cookie, domain: "localhost", path: "/", secure: true }]);
+  return context.newPage();
+}
+
+// PILOT-I3 (#460), done when 2 in part: the customer side against Mailpit, on the production build. A customer that the
+// office imported signs in to the portal with the emailed link, and the login joins that customer. The change seen on
+// both sides is in src/modules/portal/portal.test.ts until the portal pages (PILOT-F6) store their operations. First
+// booking, late cancelling and the area wait for PILOT-B6, and the SMS answer for PILOT-B8.
+test.describe("the customer side", () => {
+  test("a customer imported by the office signs in with the emailed link and becomes that customer", async ({ browser }) => {
+    test.setTimeout(120_000);
+    const portal = setup() as unknown as Portal;
+    const host = `${portal.slug}.localhost:${REAL_PORT}`;
+    const stamp = Date.now().toString(36);
+    const name = `Ivy Imported ${stamp}`;
+    const email = `ivy-${stamp}@company.example`;
+
+    // The office imports the customer from a file, through the page and the worker.
+    const page = await asOwner(browser, portal.cookie);
+    await page.goto(`/t/${portal.slug}/customers`);
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Import customers" }).click();
+    await page.getByLabel("Choose a CSV file").setInputFiles({ name: "customers.csv", mimeType: "text/csv", buffer: Buffer.from(`Name,Email\r\n${name},${email}\r\n`) });
+    await page.getByRole("button", { name: "Show preview" }).click();
+    await page.getByRole("button", { name: "Import 1 rows" }).click();
+    await page.waitForURL(/\/customers\/import\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole("region", { name: "Result" }).getByRole("definition").first()).toHaveText("1", { timeout: 30_000 });
+
+    // The email comes from the company, with a code and a link to the portal of the company.
+    const ip = clientAddress();
+    expect((await post(host, "/auth/magic-link", { email }, { ip })).status).toBe(202);
+    const mail = await mailTo(email);
+    expect(mail.subject).toBe(`Your code for ${portal.company}: ${mail.subject.slice(-6)}`);
+    expect(mail.text).toContain(`to sign in to ${portal.company}`);
+    const { token } = signInOf(mail, host);
+
+    // No name is asked: the login joins the imported customer and keeps its name.
+    const signedIn = await post(host, "/auth/magic-link/confirm", { token, terms_version: TERMS }, { ip });
+    expect(signedIn).toMatchObject({ status: 200, body: { status: "signed_in" } });
+    expect(setup("customer", portal.slug, email)).toEqual({ name });
+    expect(setup("sessions", portal.slug, email)).toEqual({ open: 1 });
+    await page.context().close();
   });
 });

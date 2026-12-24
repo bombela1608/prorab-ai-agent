@@ -18,6 +18,7 @@ import { addDays, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { createdWith } from "../../../test/history";
 import { contextOf, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { planInvoiceMessages, planVisitMessages, remindInvoice } from "./plan";
+import { afterQuietHours } from "./quiet";
 import { MESSAGE_LEASE_MS } from "./rules";
 import { RETRY_DELAYS_MS } from "@/platform/events/postgres";
 import { sendCustomerMessages } from "./send";
@@ -37,6 +38,15 @@ let mail: FakeEmailSender;
 let texts: FakeSmsSender;
 
 const local = (date: string, time: string) => zonedToUtcOrThrow(date, time, ZONE);
+/**
+ * A time to send at whose retry after the hold of a stopped worker is still outside the quiet hours. Otherwise the retry
+ * waits for the morning, and a run between 20:54 and 21:00 in ZONE failed (02:54 to 03:00 UTC in winter).
+ */
+function sendAtWithRetry(at: Date): Date {
+  const retry = new Date(at.getTime() + MESSAGE_LEASE_MS + 2 * MINUTE_MS);
+  const allowed = afterQuietHours(retry, ZONE);
+  return allowed > retry ? new Date(allowed.getTime() + MINUTE_MS) : at;
+}
 const uniqueEmail = (name: string) => `${name}-${newId()}@customer.example`;
 let numbers = 0;
 /** A number of the range 555-01xx, never given out, different for each customer. */
@@ -205,7 +215,7 @@ describe("sending", () => {
     const now = new Date();
     const visitId = await visit(await orderOf(customerId), new Date(now.getTime() + 3 * DAY_MS), now);
     const [row] = await waiting(visitId, "visit-confirmed");
-    const sendAt = new Date(Math.max(row.sendAfter!.getTime(), now.getTime()) + MINUTE_MS);
+    const sendAt = sendAtWithRetry(new Date(Math.max(row.sendAfter!.getTime(), now.getTime()) + MINUTE_MS));
     const stopping: SmsSender = {
       find: (ref) => texts.find(ref),
       async send(sms) {
@@ -234,7 +244,7 @@ describe("sending", () => {
     const now = new Date();
     const visitId = await visit(await orderOf(await customer("Ada Again", { email })), new Date(now.getTime() + 3 * DAY_MS), now);
     const [row] = await waiting(visitId, "visit-confirmed");
-    const sendAt = new Date(Math.max(row.sendAfter!.getTime(), now.getTime()) + MINUTE_MS);
+    const sendAt = sendAtWithRetry(new Date(Math.max(row.sendAfter!.getTime(), now.getTime()) + MINUTE_MS));
     const stopping: EmailSender = {
       close: async () => undefined,
       async send(message: Email) {

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { AlarmClock, FilePen } from "lucide-react";
-import { Avatar } from "./avatar";
+import { Avatar, AvatarName } from "./avatar";
 import { RowIcon } from "./row-icon";
 
 const meta = { component: Avatar, args: { name: "Dina Roy" } } satisfies Meta<typeof Avatar>;
@@ -37,6 +37,15 @@ export const RowIcons: Story = {
       <RowIcon tone="success">
         <FilePen size={18} />
       </RowIcon>
+    </div>
+  ),
+};
+/** The smaller circle before the name of a customer or lead in a list; a long name wraps beside it. */
+export const InList: Story = {
+  render: () => (
+    <div className="flex w-56 flex-col gap-2">
+      <AvatarName name="Lakeside Property Management Group" />
+      <AvatarName name="Dina Roy" />
     </div>
   ),
 };

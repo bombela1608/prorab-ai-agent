@@ -84,7 +84,7 @@ export async function spentToday(tx: Transaction, zone: string, now: Date): Prom
   return BigInt(row.spent);
 }
 
-const limitMicros = () => BigInt(Math.round(config().AI_DAILY_COST_LIMIT * MICROS_PER_USD));
+export const limitMicros = () => BigInt(Math.round(config().AI_DAILY_COST_LIMIT * MICROS_PER_USD));
 const STEP_HOLD_MICROS = BigInt(Math.round(STEP_COST_HOLD_USD * MICROS_PER_USD));
 
 /** Has the company used its daily cost? Cost: one read of the company and two sums. */
@@ -138,5 +138,7 @@ export async function aiOff(tx: Transaction, tenantId: string, now: Date): Promi
     const { timeZone } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { timeZone: true } });
     if (!openState(mode.hours, timeZone, now).open) return "after_hours";
   }
-  return (await overCostLimit(tx, tenantId, now)) ? "cost_limit" : null;
+  // The hours follow the clock of the run, as in the build of a demo copy; the cost is always that of the real day
+  // (review of #726).
+  return (await overCostLimit(tx, tenantId, new Date())) ? "cost_limit" : null;
 }

@@ -1,13 +1,17 @@
 "use client";
 
+import { LayoutDashboard, Smartphone, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { ACCOUNT_PATHS } from "@/app/account/addresses";
+import { BrandMark } from "@/ui/brand-mark";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
+import { cn } from "@/ui/cn";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 import { t } from "@/ui/messages";
 import { restartTour } from "@/ui/tour";
+import { DemoHero } from "./demo-hero";
 import type { DemoRole } from "./paths";
 import { signOutAndStartDemo, startDemo, type DemoStartResult } from "./start";
 import { TOUR_OF_ROLE } from "./tours";
@@ -25,9 +29,9 @@ export interface DemoStartProps {
 
 type Failure = Exclude<DemoStartResult, { kind: "opened" } | { kind: "signedIn" } | { kind: "off" }>;
 
-const ROLES: { role: DemoRole; title: "demo.start.ownerTitle" | "demo.start.specialistTitle"; text: "demo.start.ownerText" | "demo.start.specialistText" }[] = [
-  { role: "owner", title: "demo.start.ownerTitle", text: "demo.start.ownerText" },
-  { role: "specialist", title: "demo.start.specialistTitle", text: "demo.start.specialistText" },
+const ROLES: { role: DemoRole; icon: LucideIcon; title: "demo.start.ownerTitle" | "demo.start.specialistTitle"; text: "demo.start.ownerText" | "demo.start.specialistText" }[] = [
+  { role: "owner", icon: LayoutDashboard, title: "demo.start.ownerTitle", text: "demo.start.ownerText" },
+  { role: "specialist", icon: Smartphone, title: "demo.start.specialistTitle", text: "demo.start.specialistText" },
 ];
 
 function failureText(failure: Failure): string {
@@ -69,7 +73,10 @@ export function DemoStart({ state, signedInAs, open = openPage }: DemoStartProps
   return (
     <div className="flex min-h-screen flex-col items-center bg-page px-4 py-8 font-body text-text sm:justify-center">
       <header>
-        <p className="mb-6 font-brand text-2xl font-bold text-brand">{t("common.appName")}</p>
+        <p className="mb-6 flex items-center gap-2 font-brand text-2xl font-bold text-brand">
+          <BrandMark />
+          {t("common.appName")}
+        </p>
       </header>
       <main className="w-full max-w-3xl rounded-card border border-border bg-surface p-6 shadow-card sm:p-8">
         <h1 className="mb-4 text-2xl font-semibold">{t("demo.start.title")}</h1>
@@ -92,6 +99,7 @@ export function DemoStart({ state, signedInAs, open = openPage }: DemoStartProps
                 <p>{t("demo.start.ended")}</p>
               </Callout>
             )}
+            <DemoHero />
             <p className="mb-6 text-base text-text-muted">{t("demo.start.intro")}</p>
             {failure && (
               <Callout tone="danger" live className="mb-6">
@@ -99,14 +107,24 @@ export function DemoStart({ state, signedInAs, open = openPage }: DemoStartProps
               </Callout>
             )}
             <div className="grid gap-6 sm:grid-cols-2">
-              {ROLES.map(({ role, title, text }, index) => (
-                <section key={role} aria-labelledby={`demo-${role}`} className="flex flex-col items-start gap-3">
+              {ROLES.map(({ role, icon: Icon, title, text }, index) => (
+                <section
+                  key={role}
+                  aria-labelledby={`demo-${role}`}
+                  className={cn(
+                    "relative flex flex-col items-start gap-3 overflow-hidden rounded-card border bg-surface p-5 shadow-card before:absolute before:inset-x-0 before:top-0 before:h-1 before:bg-brand before:content-['']",
+                    index === 0 ? "border-brand before:opacity-90" : "border-border before:opacity-40",
+                  )}
+                >
+                  <span aria-hidden className="flex size-11 items-center justify-center rounded-control bg-brand-soft text-brand">
+                    <Icon size={22} />
+                  </span>
                   <h2 id={`demo-${role}`} className="text-lg font-semibold">
                     {t(title)}
                   </h2>
                   <p className="text-base text-text-muted">{t(text)}</p>
                   {/* One main button on a page: the owner's tour shows the most. */}
-                  <Button tone={index === 0 ? "primary" : "secondary"} pending={pending === role} disabled={pending !== null && pending !== role} onClick={() => run(role, startDemo)}>
+                  <Button className="mt-auto" tone={index === 0 ? "primary" : "secondary"} pending={pending === role} disabled={pending !== null && pending !== role} onClick={() => run(role, startDemo)}>
                     {t(title)}
                   </Button>
                 </section>

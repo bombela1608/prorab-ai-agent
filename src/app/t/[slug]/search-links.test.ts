@@ -14,19 +14,22 @@ describe("search links", () => {
     expect(recordHref("alpha", { type: "SALES_ORDER", id: "o1" })).toBe("/t/alpha/orders/o1");
     expect(recordHref("alpha", { type: "INVOICE", id: "i1" })).toBe("/t/alpha/invoices/i1");
     expect(recordHref("alpha", { type: "CONVERSATION", id: "v1" })).toBe("/t/alpha/inbox/v1");
-    expect(recordHref("alpha", { type: "QUOTE", id: "q1" })).toBeNull();
+    expect(recordHref("alpha", { type: "QUOTE", id: "q1" })).toBe("/t/alpha/quotes/q1");
+    expect(recordHref("alpha", { type: "PAYMENT", id: "p1" })).toBeNull();
   });
 
   it("groups by kind in the order of the first record of each, and leaves out kinds without a page", () => {
     const groups = resultGroups("alpha", [
       result("INVOICE", "i1", "INV-104", "Maria Perez"),
       result("CUSTOMER", "c1", "Maria Perez", "+14155550100"),
-      result("QUOTE", "q1", "Q-208"),
+      result("PAYMENT", "p1", "PAY-208"),
+      result("QUOTE", "q1", "Q-208", "Hill Cafe"),
       result("INVOICE", "i2", "INV-1040", "Hill Cafe"),
     ]);
     expect(groups.map((group) => [group.title, group.entries.map((entry) => entry.label)])).toEqual([
       ["Invoices", ["INV-104", "INV-1040"]],
       ["Customers", ["Maria Perez"]],
+      ["Quotes", ["Q-208"]],
     ]);
     expect(groups[1].entries[0]).toMatchObject({ detail: "+14155550100", href: "/t/alpha/customers/c1" });
   });

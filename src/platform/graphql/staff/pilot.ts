@@ -112,6 +112,8 @@ export const AiRunConnectionRef = builder.objectRef<Record<string, unknown>>("Ai
 export const AiAgentPayloadRef = builder.objectRef<Record<string, unknown>>("AiAgentPayload");
 export const AiToolCallRef = builder.objectRef<Record<string, unknown>>("AiToolCall");
 export const AiResultsRef = builder.objectRef<Record<string, unknown>>("AiResults");
+export const AiResultDayRef = builder.objectRef<Record<string, unknown>>("AiResultDay");
+export const AiCostRef = builder.objectRef<Record<string, unknown>>("AiCost");
 export const HandoffRef = builder.objectRef<Record<string, unknown>>("Handoff");
 export const StageMoveInputRef = builder.inputRef<Record<string, unknown>>("StageMoveInput");
 export const PipelineStageInputRef = builder.inputRef<Record<string, unknown>>("PipelineStageInput");
@@ -494,6 +496,22 @@ AiToolCallRef.implement({ fields: (t) => ({
 AiResultsRef.implement({ description: "Conversations that started in the period, without spam.", fields: (t) => ({
     conversations: t.field({ type: "Int", nullable: false, resolve: get("conversations") }),
     solvedAlone: t.field({ type: "Int", nullable: false, description: "At least one answer of AI and no handover.", resolve: get("solvedAlone") }),
+    handedOver: t.field({ type: "Int", nullable: false, description: "With a handover to a person.", resolve: get("handedOver") }),
+    bookings: t.field({ type: "Int", nullable: false, description: "Orders booked in a conversation, through the card of AI.", resolve: get("bookings") }),
+    days: t.field({ type: [AiResultDayRef], nullable: { list: false, items: false }, description: "Each day of the period in the company's time zone, oldest first.", resolve: get("days") }),
+    costToday: t.field({ type: AiCostRef, nullable: true, description: "The cost of AI today against the daily limit. Null without billing.read.", resolve: get("costToday") }),
+  }) });
+
+AiResultDayRef.implement({ fields: (t) => ({
+    date: t.field({ type: "Date", nullable: false, resolve: get("date") }),
+    conversations: t.field({ type: "Int", nullable: false, resolve: get("conversations") }),
+    solvedAlone: t.field({ type: "Int", nullable: false, resolve: get("solvedAlone") }),
+    handedOver: t.field({ type: "Int", nullable: false, resolve: get("handedOver") }),
+  }) });
+
+AiCostRef.implement({ description: "US dollars, as the model providers bill them.", fields: (t) => ({
+    spent: t.field({ type: "Decimal", nullable: false, resolve: get("spent") }),
+    limit: t.field({ type: "Decimal", nullable: false, resolve: get("limit") }),
   }) });
 
 HandoffRef.implement({ fields: (t) => ({
@@ -508,7 +526,7 @@ HandoffRef.implement({ fields: (t) => ({
 builder.queryFields((t) => ({
     aiAgents: t.field({ type: [AiAgentRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "ai.read" } } }, resolve: aiResolvers.aiAgents as never }),
     aiRuns: t.field({ type: AiRunConnectionRef, nullable: false, args: { conversationId: t.arg({ type: "ID", required: false, }), agentId: t.arg({ type: "ID", required: false, }), period: t.arg({ type: DateTimeRangeRef, required: false, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "ai.read" } } }, resolve: notBuilt("aiRuns") }),
-    aiResults: t.field({ type: AiResultsRef, nullable: false, args: { period: t.arg({ type: DateTimeRangeRef, required: true, }) }, extensions: { directives: { auth: { permission: "ai.read" } } }, resolve: notBuilt("aiResults") }),
+    aiResults: t.field({ type: AiResultsRef, nullable: false, description: "Counts conversations, so it also needs conversation.read.", args: { period: t.arg({ type: DateTimeRangeRef, required: true, }) }, extensions: { directives: { auth: { permission: "ai.read" } } }, resolve: aiResolvers.aiResults as never }),
 }));
 
 builder.mutationFields((t) => ({
@@ -726,14 +744,14 @@ builder.objectFields(CatalogItemRef, (t) => ({
 builder.queryFields((t) => ({
     catalogCategories: t.field({ type: [CatalogCategoryRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "catalog.read" } } }, resolve: notBuilt("catalogCategories") }),
     skills: t.field({ type: [SkillRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "catalog.read" } } }, resolve: scheduleResolvers.skills }),
-    serviceAreas: t.field({ type: [ServiceAreaRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "catalog.read" } } }, resolve: notBuilt("serviceAreas") }),
+    serviceAreas: t.field({ type: [ServiceAreaRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "catalog.read" } } }, resolve: scheduleResolvers.serviceAreas }),
 }));
 
 builder.mutationFields((t) => ({
     catalogCategorySave: t.field({ type: CatalogCategoryPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), name: t.arg({ type: "String", required: true, }), parentId: t.arg({ type: "ID", required: false, }), archived: t.arg({ type: "Boolean", required: false, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "catalog.manage" } } }, resolve: notBuilt("catalogCategorySave") }),
     skillSave: t.field({ type: SkillPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), name: t.arg({ type: "String", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "catalog.manage" } } }, resolve: scheduleResolvers.skillSave }),
     employeeSkillsSet: t.field({ type: EmployeePayloadRef, nullable: false, args: { employeeId: t.arg({ type: "ID", required: true, }), skillIds: t.arg({ type: ["ID"], required: { list: true, items: true }, }) }, extensions: { directives: { auth: { permission: "employee.manage" } } }, resolve: scheduleResolvers.employeeSkillsSet }),
-    serviceAreaSave: t.field({ type: ServiceAreaPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), name: t.arg({ type: "String", required: true, }), locationId: t.arg({ type: "ID", required: true, }), postalCodes: t.arg({ type: ["String"], required: { list: true, items: true }, }), travelFee: t.arg({ type: MoneyInputRef, required: false, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "catalog.manage" } } }, resolve: notBuilt("serviceAreaSave") }),
+    serviceAreaSave: t.field({ type: ServiceAreaPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), name: t.arg({ type: "String", required: true, }), locationId: t.arg({ type: "ID", required: true, }), postalCodes: t.arg({ type: ["String"], required: { list: true, items: true }, }), travelFee: t.arg({ type: MoneyInputRef, required: false, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "catalog.manage" } } }, resolve: scheduleResolvers.serviceAreaSave }),
 }));
 
 QuoteRef.implement({ interfaces: [NodeRef], fields: (t) => ({
@@ -759,6 +777,12 @@ QuoteRef.implement({ interfaces: [NodeRef], fields: (t) => ({
     sentAt: t.field({ type: "DateTime", nullable: true, resolve: get("sentAt") }),
     viewedAt: t.field({ type: "DateTime", nullable: true, resolve: get("viewedAt") }),
     acceptedName: t.field({ type: "String", nullable: true, resolve: get("acceptedName") }),
+    acceptedNote: t.field({
+      type: "String",
+      nullable: true,
+      description: "How the customer agreed, written by the member who recorded an acceptance outside the link, such as by phone. Null otherwise.",
+      resolve: get("acceptedNote"),
+    }),
     acceptedAt: t.field({ type: "DateTime", nullable: true, resolve: get("acceptedAt") }),
     declineReason: t.field({ type: "String", nullable: true, resolve: get("declineReason") }),
     order: t.field({ type: SalesOrderRef, nullable: true, resolve: get("order") }),
