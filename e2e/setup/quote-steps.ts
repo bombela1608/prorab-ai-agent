@@ -107,6 +107,8 @@ async function main() {
       break;
     }
     case "receiptsOn":
+      // A receipt is emailed only while messages to customers are on as well (messages.send, PILOT-B8), as an owner switches them.
+      await office('mutation { tenantSettingSet(key: "messages.send", value: true) { errors { code } } }', {}, "tenantSettingSet");
       result = await office('mutation { tenantSettingSet(key: "receipts.send", value: true) { errors { code } } }', {}, "tenantSettingSet");
       break;
     case "cash":
