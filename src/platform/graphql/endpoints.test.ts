@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { RequestContext } from "@/platform/context";
 import { newId } from "@/platform/ids";
 import { withRequestId } from "@/platform/request";
-import { accountGraphQL, staffGraphQL } from "./endpoints";
+import { accountGraphQL, portalGraphQL, staffGraphQL } from "./endpoints";
+import { portalSchema } from "./portal/schema";
 import { createGraphQLServer } from "./server";
 import { staffSchema } from "./staff/schema";
 
@@ -151,5 +152,49 @@ describe("the log of a request", () => {
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
+  });
+});
+
+// #567, from the review of #564: the portal is public, so it takes no GET and, in production, no introspection.
+describe("the portal endpoint", () => {
+  const PORTAL_URL = "http://alpha.localhost/portal/graphql";
+
+  it("refuses GET, whose address would carry the token of a link into the logs", async () => {
+    const query = encodeURIComponent('{ quoteByToken(token: "secret.token") { id } }');
+    const response = await portalGraphQL(new Request(`${PORTAL_URL}?query=${query}`, { method: "GET" }));
+    expect(response.status).toBe(405);
+    expect(response.headers.get("Allow")).toBe("POST");
+  });
+
+  const portalServer = (options: { introspection?: boolean; storedOperations?: Record<string, string> } = {}) => {
+    const server = createGraphQLServer({ schema: portalSchema, endpoint: "/portal/graphql", authenticate: async () => null, ...options, onlyStoredOperations: !!options.storedOperations });
+    return withRequestId((request: Request) => server.handleRequest(request, {}));
+  };
+  const SCHEMA = "{ __schema { types { name } } }";
+  const TYPE = '{ __type(name: "Quote") { fields { name } } }';
+
+  it("refuses introspection where it is turned off, also in a stored operation, and keeps __typename", async () => {
+    const closed = portalServer({ introspection: false });
+    for (const query of [SCHEMA, TYPE]) {
+      const { body } = await answer(await closed(post(PORTAL_URL, query)));
+      expect(body.errors?.[0].extensions.code, query).toBe("VALIDATION");
+      expect(body.data, query).toBeUndefined();
+    }
+    expect((await answer(await closed(post(PORTAL_URL, "{ __typename }")))).body).toEqual({ data: { __typename: "Query" } });
+
+    const hash = "c".repeat(64);
+    const stored = portalServer({ introspection: false, storedOperations: { [hash]: SCHEMA } });
+    const byHash = new Request(PORTAL_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ extensions: { persistedQuery: { version: 1, sha256Hash: hash } } }),
+    });
+    expect((await answer(await stored(byHash))).body.errors?.[0].extensions.code).toBe("VALIDATION");
+  });
+
+  it("leaves introspection by default to the sign-in, as every root field that is not public", async () => {
+    // Until customers sign in (PILOT-B7) nobody gets past it; the rule above keeps the schema closed after that too.
+    const { body } = await answer(await portalServer()(post(PORTAL_URL, TYPE)));
+    expect(body.errors?.[0].extensions.code).toBe("UNAUTHENTICATED");
   });
 });

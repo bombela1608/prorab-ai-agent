@@ -25,6 +25,8 @@ const PDF_TYPE = "application/pdf";
 /** The quote events that send the quote: submitted within the limits, or approved. Both end in `sent`. */
 const SENT_EVENTS = ["quote.submitted", "quote.approved"] as const;
 const ACCEPTED_EVENT = "quote.accepted";
+/** The event of a company whose closing was cancelled: it serves its customers again. */
+const CLOSURE_CANCELLED_EVENT = "tenant.closure_cancelled";
 /** The answer of the read of a quote email when the company does not serve its customers now. */
 const NOT_SERVING = "not_serving";
 
@@ -116,15 +118,23 @@ export async function quotePdf(tenantId: string, quoteId: string, now: Date) {
   return { file, content: file.storageKey === storageKey ? content : await readChecked(file) };
 }
 
-/** Reads what the email of a quote needs, or NOT_SERVING, or null when the quote is no longer in one of these statuses. */
-async function emailOf(tenantId: string, quoteId: string, statuses: readonly string[], now: Date) {
+/** The column of each email of a quote that records when it went out, so a repeated event sends nothing (#571). */
+type EmailedColumn = "emailedAt" | "acceptedEmailedAt";
+
+/**
+ * Reads what the email of a quote needs, or NOT_SERVING, or null when the quote was never sent. `send` is false when the
+ * quote is no longer in one of `statuses`, or this email already went out: then only the PDF is made.
+ */
+async function emailOf(tenantId: string, quoteId: string, statuses: readonly string[], emailed: EmailedColumn, now: Date) {
   return withTenant(tenantId, async (tx) => {
     const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { slug: true, status: true } });
     if (tenant.status !== SERVING_STATUS) return NOT_SERVING;
     const quote = await tx.quote.findUniqueOrThrow({ where: { id: quoteId }, include: { customer: { select: { displayName: true } }, location: true } });
-    // A quote approved after its last day expires at once, and is not sent.
-    if (!statuses.includes(quote.status)) return null;
-    const to = await mainEmail(tx, quote.customerId);
+    if (!quote.sentAt) return null;
+    // A quote revised, withdrawn or expired before the worker came still gets its PDF, but no email (#571). A quote
+    // approved after its last day expires at once, and is not emailed either.
+    const send = statuses.includes(quote.status) && quote[emailed] === null;
+    const to = send ? await mainEmail(tx, quote.customerId) : null;
     const brand = await documentBranding(tx, tenantId);
     return {
       to,
@@ -132,17 +142,26 @@ async function emailOf(tenantId: string, quoteId: string, statuses: readonly str
       brand,
       contact: await readContact(tx),
       address: addressLines(quote.location.address as PdfAddress | null).join("\n"),
-      link: await linkFor(tx, { id: tenantId, slug: tenant.slug }, "q", quoteId, now),
+      link: send ? await linkFor(tx, { id: tenantId, slug: tenant.slug }, "q", quoteId, now) : null,
     };
   });
 }
 
-/** Sends one email of a quote with its PDF. */
-async function sendWithPdf(event: DomainEvent, statuses: readonly string[], texts: (values: Record<string, string>, link: string | null) => { subject: string; text: string }) {
+/**
+ * Sends one email of a quote with its PDF, once: the column `emailed` records it. The bus delivers an event at least
+ * once, so a repeat after the email went out sends nothing. A worker that stops between the email and the record still
+ * sends it twice. Cost: one update of the quote after the email.
+ */
+async function sendWithPdf(
+  event: DomainEvent,
+  statuses: readonly string[],
+  emailed: EmailedColumn,
+  texts: (values: Record<string, string>, link: string | null) => { subject: string; text: string },
+) {
   const { tenantId } = event;
   const quoteId = event.entity.id;
   const now = new Date();
-  const email = await emailOf(tenantId, quoteId, statuses, now);
+  const email = await emailOf(tenantId, quoteId, statuses, emailed, now);
   // A company that is closing or deleted sends nothing to its customers, and no PDF is made (#325).
   if (email === NOT_SERVING) return;
   if (!email) return;
@@ -165,12 +184,13 @@ async function sendWithPdf(event: DomainEvent, statuses: readonly string[], text
     log.warn("Quote email failed, tried again later", { quoteId, eventId: event.id, type: event.type });
     throw error;
   }
+  await withTenant(tenantId, (tx) => tx.quote.update({ where: { id: quoteId }, data: { [emailed]: new Date() } }));
 }
 
 /** Sends a sent quote to the main email of its customer, with the PDF and the link. */
 export async function sendQuote(event: DomainEvent): Promise<void> {
   if (event.data.to !== "sent") return;
-  await sendWithPdf(event, ["sent"], (values, link) => ({
+  await sendWithPdf(event, ["sent"], "emailedAt", (values, link) => ({
     subject: t("emails.quote.subject", values),
     text: link ? t("emails.quote.body", { ...values, link }) : t("emails.quote.bodyNoLink", values),
   }));
@@ -178,11 +198,29 @@ export async function sendQuote(event: DomainEvent): Promise<void> {
 
 /** Sends the accepted quote back to the customer, with the PDF they accepted. */
 export async function sendQuoteAccepted(event: DomainEvent): Promise<void> {
-  await sendWithPdf(event, ["accepted"], (values) => ({ subject: t("emails.quoteAccepted.subject", values), text: t("emails.quoteAccepted.body", values) }));
+  await sendWithPdf(event, ["accepted"], "acceptedEmailedAt", (values) => ({ subject: t("emails.quoteAccepted.subject", values), text: t("emails.quoteAccepted.body", values) }));
+}
+
+/**
+ * Makes the PDFs that a closing company skipped (#571, option c of the team): quotes still `sent` whose event found the
+ * company not serving. They are made when the closing is cancelled, from their frozen lines. No
+ * email goes out: the customers may have waited days, and the company decides whether to send the quote again.
+ * Cost: one read of the quotes, then one render and one write to the file store per quote without a PDF.
+ */
+export async function makeSkippedQuotePdfs(event: DomainEvent): Promise<void> {
+  const { tenantId } = event;
+  const missing = await withTenant(tenantId, async (tx) => {
+    const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { status: true } });
+    // Closed again before this ran: the next cancel makes them.
+    if (tenant.status !== SERVING_STATUS) return [];
+    return tx.quote.findMany({ where: { status: "sent", pdfFileId: null }, select: { id: true } });
+  });
+  for (const quote of missing) await quotePdf(tenantId, quote.id, new Date());
 }
 
 /** Adds the handlers of this module to the event bus. The worker calls it once. */
 export function registerQuoteHandlers(bus: EventBus): void {
   for (const type of SENT_EVENTS) bus.on(type, sendQuote);
   bus.on(ACCEPTED_EVENT, sendQuoteAccepted);
+  bus.on(CLOSURE_CANCELLED_EVENT, makeSkippedQuotePdfs);
 }

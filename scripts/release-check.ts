@@ -3,7 +3,10 @@
 //
 //   npx tsx scripts/release-check.ts https://app.prorabagent.com [--version <commit>]
 //
-// It prints one line per check and ends with code 1 if one fails.
+// It prints one line per check and ends with code 1 if one fails, except a warning of the demo copy (WARN), which never
+// sends a release back.
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 /** How long the new version may take until /health answers with it. CDK already waited until ECS was stable. */
 export const HEALTH_WAIT_MINUTES = 5;
@@ -17,7 +20,11 @@ export const DEMO_PATH = "/demo";
 const ASSET_PREFIX = "/_next/";
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
-export type CheckResult = { name: string; ok: boolean; detail: string };
+/**
+ * One check. `rollback: false` marks a failure that never sends the release back: a problem of the demo copy, which the
+ * release repairs with its own demo build (review of #710). Every other failure goes back.
+ */
+export type CheckResult = { name: string; ok: boolean; detail: string; rollback?: false };
 
 interface Clock {
   sleep: (ms: number) => Promise<void>;
@@ -95,14 +102,35 @@ export async function checkSignIn(fetch: Fetch, base: string): Promise<CheckResu
   return { name, ok: true, detail: `${assets.length} files` };
 }
 
-/** The public demo answers with the copy at `demo`: the release starts its demo build after the checks. */
+/** Says whether a visitor can enter the demo: a complete copy at `demo` with a demo login per role (src/app/health/demo). */
+export const DEMO_STATE_PATH = "/health/demo";
+
+/**
+ * The public demo answers, and a visitor can enter it. The page /demo answers 200 whether a copy exists or not, so
+ * DEMO_STATE_PATH proves the copy: `ready`, or `off` while the demo is switched off. Neither signs in or changes anything.
+ * The copy is the one at `demo` before this release: the release starts its demo build after the checks.
+ */
 export async function checkDemo(fetch: Fetch, base: string): Promise<CheckResult> {
   const name = `${DEMO_PATH} answers`;
-  const answer = await call(fetch, `${base}${DEMO_PATH}`);
-  if (answer instanceof Error) return { name, ok: false, detail: answer.message };
-  // A redirect is an answer too; 404 means no copy has the address demo (#631).
-  if (answer.status < 400) return { name, ok: true, detail: `status ${answer.status}` };
-  return { name, ok: false, detail: `status ${answer.status}` };
+  const page = await call(fetch, `${base}${DEMO_PATH}`);
+  if (page instanceof Error) return { name, ok: false, detail: page.message };
+  // A redirect is an answer of the page too.
+  if (page.status >= 400) return { name, ok: false, detail: `status ${page.status}` };
+  const state = await call(fetch, `${base}${DEMO_STATE_PATH}`);
+  // The page answered, so the app works: a failure of the network on this call is a problem of the demo, as `missing` is.
+  if (state instanceof Error) return { name, ok: false, rollback: false, detail: `${DEMO_STATE_PATH}: ${state.message}` };
+  const body = (await state.json().catch(() => ({}))) as { status?: string };
+  if (state.status === 200 && body.status === "ready") return { name, ok: true, detail: `status ${page.status}, a copy at demo` };
+  if (state.status === 200 && body.status === "off") return { name, ok: true, detail: `status ${page.status}, the demo is switched off` };
+  // The page answers, so the app works: the copy is missing or lacks a login, as for the first release or a new role.
+  // The release goes on and builds one; going back would not bring a copy either.
+  return { name, ok: false, rollback: false, detail: `status ${page.status}, but ${DEMO_STATE_PATH} answers ${state.status} ${JSON.stringify(body)}: no copy a visitor can enter` };
+}
+
+/** The line about the copy after a demo build that the release waited for. Never a reason to go back. */
+export function demoAfterBuildLine(result: CheckResult): string {
+  if (result.ok) return `After the demo build: ${result.name}: ${result.detail}.`;
+  return `::error title=Demo company::After the demo build, ${result.name} fails: ${result.detail}. The new version stays online; see the Release log group in CloudWatch.`;
 }
 
 /** All checks after a release, in the order a person meets them. Health first: without the new version the rest says little. */
@@ -112,22 +140,37 @@ export async function checkRelease(fetch: Fetch, base: string, version: string |
   return [health, await checkRoot(fetch, base), await checkSignIn(fetch, base), await checkDemo(fetch, base)];
 }
 
-/** What a release does after its checks: nothing, or go back to the version that ran before it. */
-export type Outcome = { ok: boolean; rollbackTo?: string; text: string };
+/**
+ * What a release does after its checks: nothing, or go back to the version that ran before it. `demoProblems` are the
+ * failed checks of the demo copy, which never go back: the release reports them and builds a copy.
+ */
+export type Outcome = { ok: boolean; rollbackTo?: string; text: string; demoProblems: CheckResult[] };
 
 /**
  * The outcome of the checks of the release of `tag`. If one failed, the release goes back to `previous`, the version
  * that ran before the update, as `npm run release -- --back <previous>` would. The first release has no previous version.
  */
 export function releaseOutcome(results: CheckResult[], tag: string, previous: string | undefined): Outcome {
-  if (results.every((result) => result.ok)) return { ok: true, text: `Version ${tag} is online and passed the checks.` };
-  if (previous && previous !== tag) return { ok: false, rollbackTo: previous, text: `The checks of version ${tag} failed, so the release goes back to version ${previous}.` };
-  return { ok: false, text: `The checks of version ${tag} failed, and no earlier version is known, so nothing goes back. Fix the cause and release again.` };
+  const demoProblems = results.filter((result) => !result.ok && result.rollback === false);
+  const failed = results.filter((result) => !result.ok && result.rollback !== false);
+  if (failed.length === 0) {
+    const demo = demoProblems.length ? " The demo copy is not ready, so the release builds one now; a problem of the demo never sends the release back." : "";
+    return { ok: true, text: `Version ${tag} is online and passed the checks.${demo}`, demoProblems };
+  }
+  if (previous && previous !== tag) {
+    return { ok: false, rollbackTo: previous, text: `The checks of version ${tag} failed, so the release goes back to version ${previous}.`, demoProblems };
+  }
+  return { ok: false, text: `The checks of version ${tag} failed, and no earlier version is known, so nothing goes back. Fix the cause and release again.`, demoProblems };
+}
+
+/** The exit code of the check by hand: 1 when a check that sends a release back failed; a warning of the demo alone is 0. */
+export function exitCodeOf(results: CheckResult[]): 0 | 1 {
+  return results.some((result) => !result.ok && result.rollback !== false) ? 1 : 0;
 }
 
 /** One line per check, for the log. */
 export function reportLines(results: CheckResult[]): string[] {
-  return results.map((result) => `${result.ok ? "PASS" : "FAIL"} ${result.name}${result.detail ? `: ${result.detail}` : ""}`);
+  return results.map((result) => `${result.ok ? "PASS" : result.rollback === false ? "WARN" : "FAIL"} ${result.name}${result.detail ? `: ${result.detail}` : ""}`);
 }
 
 /** The summary of the job on GitHub (Markdown): what failed and what the release did about it. */
@@ -142,10 +185,12 @@ async function main() {
   const version = flag === -1 ? undefined : rest[flag + 1];
   const results = await checkRelease(fetch, url.replace(/\/+$/, ""), version);
   for (const line of reportLines(results)) console.log(line);
-  if (results.some((result) => !result.ok)) process.exit(1);
+  process.exit(exitCodeOf(results));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Real paths, not a URL with a path: import.meta.url writes a space as %20 and follows links (/var is /private/var on
+// a Mac), and the script would do nothing there.
+if (fileURLToPath(import.meta.url) === realpathSync(process.argv[1] ?? ".")) {
   main().catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);
