@@ -512,7 +512,11 @@ const partlyRefunded: Guard = async ({ scope, record }) =>
 const fullyRefunded: Guard = async ({ scope, record }) =>
   (await refundedOf(scope, record.id)) >= money(record.captured_amount) ? null : { code: "GUARD_FAILED", message: "The payment is refunded in part." };
 const nothingRefunded: Guard = async ({ scope, record }) => ((await refundedOf(scope, record.id)) === BigInt(0) ? null : { code: "GUARD_FAILED", message: "The payment is partly refunded." });
-const somethingRefunded: Guard = async ({ scope, record }) => ((await refundedOf(scope, record.id)) > BigInt(0) ? null : { code: "GUARD_FAILED", message: "Nothing of the payment is refunded." });
+const somethingRefunded: Guard = async ({ scope, record }) => {
+  const refunded = await refundedOf(scope, record.id);
+  if (refunded === BigInt(0)) return { code: "GUARD_FAILED", message: "Nothing of the payment is refunded." };
+  return refunded < money(record.captured_amount) ? null : { code: "GUARD_FAILED", message: "The payment is refunded in full." };
+};
 const refundRows = (from: string): TransitionRow[] => [
   { ...row(from, "refund_settled", "partially_refunded"), guard: partlyRefunded },
   { ...row(from, "refund_settled", "refunded"), guard: fullyRefunded },
@@ -535,11 +539,18 @@ export const PAYMENT: Workflow = {
     row("partially_refunded", "dispute_opened", "disputed"),
     { ...row("disputed", "dispute_won", "succeeded"), guard: nothingRefunded },
     { ...row("disputed", "dispute_won", "partially_refunded"), guard: somethingRefunded },
-    row("disputed", "dispute_lost", "charged_back"),
+    // A refund sent before the dispute may give back the whole payment while the dispute is open (#387).
+    { ...row("disputed", "dispute_won", "refunded"), guard: fullyRefunded },
+    // The bank took the money back: it leaves every invoice, which owe it again. A refund that settled before or during
+    // the dispute already took its part off, so the invoices owe only what the bank took (review of #646).
+    { ...row("disputed", "dispute_lost", "charged_back"), effects: [takeMoneyBack] },
     // A card refund that was sent before the dispute opened can still settle while it is open. The payment stays
     // disputed, and the settled refund counts when the dispute ends (`somethingRefunded`). Without this row the refund
     // worker would fail on every delivery.
     row("disputed", "refund_settled", "disputed"),
+    // A refund that waited when the dispute was lost can still settle. The customer then has the money twice; the
+    // worker that settles it tells a person (src/modules/finance/refunds.ts).
+    row("charged_back", "refund_settled", "charged_back"),
   ],
 };
 
