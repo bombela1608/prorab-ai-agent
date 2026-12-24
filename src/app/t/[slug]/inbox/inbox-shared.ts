@@ -7,9 +7,6 @@ import { reasonText, t } from "@/ui/messages";
 
 export type InboxRow = InboxRowFragment;
 
-/** No AI answers before PILOT-B3, so "Return to AI" stays closed with its reason. The server refuses it with ai_off too. */
-export const AI_ANSWERS = false;
-
 /** The views of the inbox, in the order of the tabs. "Waiting" opens first. */
 export const VIEWS = ["waiting", "mine", "ai", "all"] as const;
 export type InboxViewName = (typeof VIEWS)[number];

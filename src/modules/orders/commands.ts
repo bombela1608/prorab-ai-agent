@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { calculatePrice, priceLines, type LineInput } from "@/modules/catalog";
-import { customersInRange, leadsInRange, mustSendLeadEvent } from "@/modules/crm";
+import { customersInRange, leadsInRange, mergedCustomerError, mustSendLeadEvent } from "@/modules/crm";
 import { beyondLimit } from "@/modules/quotes/limits";
 import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/platform/commands";
 import { nextNumber } from "@/platform/commands/numbers";
@@ -75,7 +75,9 @@ async function checkInput(scope: CommandScope, input: OrderInput, customerFixed 
   const customer =
     customerFixed ||
     (scope.can("customer.read") && (await tx.customer.count({ where: { AND: [{ id: input.customerId, archivedAt: null }, customersInRange(scopeFilter(scope, "customer.read"))] } })) > 0);
-  if (!customer) errors.push(invalid(["input", "customerId"], "The customer does not exist."));
+  const merged = customerFixed ? null : await mergedCustomerError(scope, input.customerId, ["input", "customerId"]);
+  if (merged) errors.push(merged);
+  else if (!customer) errors.push(invalid(["input", "customerId"], "The customer does not exist."));
   if (input.addressId && (await tx.customerAddress.count({ where: { id: input.addressId, customerId: input.customerId, archivedAt: null } })) === 0) {
     errors.push(invalid(["input", "addressId"], "The address is not one of the customer."));
   }

@@ -102,7 +102,7 @@ test("returning to AI is closed with its reason while no AI answers", async ({ p
   await page.getByRole("button", { name: "Take conversation" }).click();
   const back = page.getByRole("button", { name: "Return to AI" });
   await expect(back).toBeDisabled();
-  await expect(page.getByText("AI does not answer for your company yet.")).toBeAttached();
+  await expect(page.getByText("AI does not answer for your company now: it is switched off, outside its hours, or above its daily cost.")).toBeAttached();
 });
 
 test("works with the keyboard alone: J opens the next, T takes, R resolves", async ({ page }) => {

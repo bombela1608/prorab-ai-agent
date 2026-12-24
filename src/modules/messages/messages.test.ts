@@ -10,6 +10,7 @@ import { createFakeEmailSender, type FakeEmailSender } from "@/platform/email/fa
 import type { DomainEvent } from "@/platform/events";
 import { platformUrl } from "@/platform/hosts";
 import { newId } from "@/platform/ids";
+import { t } from "@/ui/messages";
 import { createFakeSmsSender, type FakeSmsSender } from "@/platform/sms/fake";
 import type { SmsSender } from "@/platform/sms";
 import { DAY_MS, MINUTE_MS } from "@/platform/time/units";
@@ -277,6 +278,47 @@ describe("sending", () => {
     });
     expect(answer.data?.customerMessages).toContainEqual({ template: "visit-confirmed", channel: null, state: "FAILED", error: "no_channel" });
     expect(answer.data?.customerMessages).toContainEqual({ template: "visit-reminder", channel: "EMAIL", state: "WAITING", error: null });
+  });
+
+  // PILOT-B10: message_failed tells the office, once, when a customer is not reached.
+  it("tells the office once when a customer cannot be reached, or when the service refused the last attempt", async () => {
+    const now = new Date();
+    const notices = (subjectId: string) => owner.notification.findMany({ where: { tenantId: alpha.id, topic: "message_failed", subjectId, recipientType: "membership" } });
+    const nowhere = await visit(await orderOf(await customer("Nell Nowhere")), new Date(now.getTime() + 3 * DAY_MS), now);
+    const [unreachable] = await waiting(nowhere, "visit-confirmed");
+    const at = new Date(Math.max(unreachable.sendAfter!.getTime(), now.getTime()) + MINUTE_MS);
+    await send(at);
+    const [told] = await notices(nowhere);
+    expect(told).toMatchObject({ subjectType: "appointment", channel: "in_app", payload: { name: "Nell Nowhere", subjectLabel: "Nell Nowhere" } });
+    await send(new Date(at.getTime() + MINUTE_MS));
+    expect(await notices(nowhere)).toHaveLength(1);
+    // The reminders of the same visit fail too, and tell no one again.
+    const reminders = await waiting(nowhere, "visit-reminder");
+    expect(reminders.length).toBeGreaterThan(0);
+    await owner.notification.updateMany({ where: { id: { in: reminders.map((r) => r.id) } }, data: { sendAfter: at } });
+    await send(new Date(at.getTime() + 2 * MINUTE_MS));
+    expect(await owner.notification.count({ where: { id: { in: reminders.map((r) => r.id) }, error: "no_channel" } })).toBe(reminders.length);
+    expect(await notices(nowhere)).toHaveLength(1);
+
+    const email = uniqueEmail("refused");
+    const refused = await visit(await orderOf(await customer("Rita Refused", { email })), new Date(now.getTime() + 3 * DAY_MS), now);
+    const [last] = await waiting(refused, "visit-confirmed");
+    // The last attempt: the service refuses it, so it is given up.
+    await owner.notification.update({ where: { id: last.id }, data: { attempts: RETRY_DELAYS_MS.length } });
+    mail.failNext();
+    await send(new Date(Math.max(last.sendAfter!.getTime(), now.getTime()) + MINUTE_MS));
+    expect(await owner.notification.findUniqueOrThrow({ where: { id: last.id } })).toMatchObject({ error: "provider_error", failedAt: expect.any(Date) });
+    expect(await notices(refused)).toHaveLength(1);
+  });
+
+  it("names a customer that is gone \"A customer\"", async () => {
+    const now = new Date();
+    const visitId = await visit(await orderOf(await customer("Gone Gail")), new Date(now.getTime() + 3 * DAY_MS), now);
+    const [row] = await waiting(visitId, "visit-confirmed");
+    await owner.notification.update({ where: { id: row.id }, data: { recipientId: newId() } });
+    await send(new Date(Math.max(row.sendAfter!.getTime(), now.getTime()) + MINUTE_MS));
+    const [told] = await owner.notification.findMany({ where: { tenantId: alpha.id, topic: "message_failed", subjectId: visitId, recipientType: "membership" } });
+    expect(told).toMatchObject({ payload: { name: t("notifications.customer"), subjectLabel: t("notifications.customer") } });
   });
 
   it("leaves messages to customers to their own worker, not to the emails of notices", async () => {
