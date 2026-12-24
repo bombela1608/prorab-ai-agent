@@ -16,8 +16,8 @@ type Bars = NonNullable<DashboardNumbersData["orderStatuses"]>;
 
 const orders = (count: number) => (count === 1 ? t("start.ordersOne") : t("start.ordersMany", { count: String(count) }));
 
-/** One row per status, in the order of the work, each opening the orders list of its status. */
-export function orderRows(bars: Bars, slug: string): BarRow[] {
+/** One row per status, in the order of the work, each opening the orders list of its status at the chosen location (#433). */
+export function orderRows(bars: Bars, slug: string, locationId: string | null = null): BarRow[] {
   const total = bars.reduce((sum, row) => sum + row.count, 0);
   return bars.map((row) => ({
     key: row.status,
@@ -25,7 +25,7 @@ export function orderRows(bars: Bars, slug: string): BarRow[] {
     value: row.count,
     text: row.waiting > 0 ? t("start.ordersWaiting", { orders: orders(row.count), count: String(row.waiting) }) : orders(row.count),
     share: shareOf(row.count, total),
-    href: statusListHref(slug, row.status as SalesOrderStatus, row.completedFrom && row.completedTo ? { from: row.completedFrom, to: row.completedTo } : null),
+    href: statusListHref(slug, row.status as SalesOrderStatus, row.completedFrom && row.completedTo ? { from: row.completedFrom, to: row.completedTo } : null, locationId),
   }));
 }
 
@@ -33,8 +33,8 @@ export function orderRows(bars: Bars, slug: string): BarRow[] {
  * Orders by status in a block of the dashboard, or the first step when there is no order. `bars` null means the numbers
  * failed; the page shows the block only with order.read.
  */
-export function OrdersByStatus({ bars, slug, className }: { bars: Bars | null; slug: string; className?: string }) {
-  const rows = bars ? orderRows(bars, slug) : null;
+export function OrdersByStatus({ bars, slug, locationId = null, className }: { bars: Bars | null; slug: string; locationId?: string | null; className?: string }) {
+  const rows = bars ? orderRows(bars, slug, locationId) : null;
   return (
     <DashboardBlock
       title={t("start.ordersByStatus")}

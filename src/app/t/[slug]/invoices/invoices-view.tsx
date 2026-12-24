@@ -12,8 +12,10 @@ import { formatCalendarDate, formatDay, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { StatusBadge } from "@/ui/status-badge";
 import { Tabs } from "@/ui/tabs";
-import { dueText, invoiceZone, VIEW_PARAM, viewVariables, type InvoiceView } from "./invoice-model";
-import { invoiceHref, invoicesHref } from "./invoice-paths";
+import { FilterBar, useUrlFilters } from "@/ui/filter-bar";
+import { locationFilters } from "../location-filter";
+import { dueText, invoiceZone, viewVariables, type InvoiceView } from "./invoice-model";
+import { invoiceHref, invoicesViewHref } from "./invoice-paths";
 
 const VIEWS: InvoiceView[] = ["overdue", "open", "drafts", "paid", "all"];
 
@@ -22,6 +24,8 @@ export function InvoicesView({
   slug,
   view,
   due = null,
+  locationId = null,
+  choices = [],
   initial,
   counts,
   zone,
@@ -32,6 +36,10 @@ export function InvoicesView({
   view: InvoiceView;
   /** The day the open invoices are due, when the dashboard's Cash this week opened them (PILOT-F7.D17). */
   due?: string | null;
+  /** The location of the list (#433). */
+  locationId?: string | null;
+  /** The locations the person may filter by. */
+  choices?: readonly { id: string; name: string }[];
   initial: InvoicesQuery["invoices"];
   counts: { overdue: number; open: number; drafts: number };
   zone: string;
@@ -41,7 +49,9 @@ export function InvoicesView({
   now: number;
 }) {
   const router = useRouter();
-  const variables = useMemo(() => viewVariables(view, due), [view, due]);
+  const variables = useMemo(() => viewVariables(view, due, locationId), [view, due, locationId]);
+  const definitions = useMemo(() => locationFilters(choices), [choices]);
+  const filters = useUrlFilters(definitions);
   const pick = useCallback((result: InvoicesQuery) => result.invoices, []);
   const { nodes, hasNextPage, loadMore, loadingMore, error } = useConnection(InvoicesDocument, initial, variables, pick);
   const day = (value: string | null | undefined) => (value ? formatDay(value, zone) : "");
@@ -62,16 +72,17 @@ export function InvoicesView({
       <Tabs
         label={t("invoices.views")}
         value={view}
-        items={VIEWS.map((target) => ({ key: target, label: t(`invoices.view.${target}`), href: `${invoicesHref(slug)}?${VIEW_PARAM}=${target}`, count: count(target) }))}
+        items={VIEWS.map((target) => ({ key: target, label: t(`invoices.view.${target}`), href: invoicesViewHref(slug, target, locationId), count: count(target) }))}
       />
       {due && (
         <p className="my-3 flex flex-wrap items-center gap-x-3">
           <span className="font-medium">{t("invoices.dueOnDay", { date: formatCalendarDate(due) })}</span>
-          <Link href={`${invoicesHref(slug)}?${VIEW_PARAM}=open`} className="inline-flex min-h-control-touch items-center text-sm font-medium text-brand underline lg:min-h-control">
+          <Link href={invoicesViewHref(slug, "open", locationId)} className="inline-flex min-h-control-touch items-center text-sm font-medium text-brand underline hover:text-brand-hover lg:min-h-control">
             {t("invoices.allOpen")}
           </Link>
         </p>
       )}
+      {definitions.length > 0 && <FilterBar state={filters} />}
       <DataTable
         caption={due ? t("invoices.dueOnDay", { date: formatCalendarDate(due) }) : t(`invoices.view.${view}`)}
         columns={columns}
@@ -79,6 +90,7 @@ export function InvoicesView({
         hasNextPage={hasNextPage}
         onLoadMore={loadMore}
         loadingMore={loadingMore}
+        loading={filters.pending}
         onOpen={(invoice) => router.push(invoiceHref(slug, invoice.id))}
         error={error ? { reference: error.kind === "failed" ? error.requestId : null, onRetry: loadMore } : null}
         empty={<EmptyState icon={<FileText size={32} />} title={t("invoices.empty")} description={t("invoices.emptyHint")} />}

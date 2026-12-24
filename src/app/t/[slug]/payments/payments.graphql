@@ -16,6 +16,10 @@ fragment PaymentRow on Payment {
     amount
     currency
   }
+  refunded {
+    amount
+    currency
+  }
   unallocated {
     amount
     currency
@@ -40,11 +44,12 @@ fragment PaymentRow on Payment {
   }
 }
 
-query Payments($after: String) {
+# The status, location and period come from a number of the dashboard, or from the filter of the list (#433).
+query Payments($status: [PaymentStatus!], $locationId: ID, $period: DateTimeRange, $after: String) {
   tenant {
     timeZone
   }
-  payments(first: 50, after: $after) {
+  payments(status: $status, locationId: $locationId, period: $period, first: 50, after: $after) {
     nodes {
       ...PaymentRow
     }
@@ -53,6 +58,13 @@ query Payments($after: String) {
       endCursor
     }
     totalCount
+  }
+}
+
+# The zone of the company, which turns the days of the dashboard's period into instants (#433).
+query PaymentsZone {
+  tenant {
+    timeZone
   }
 }
 
