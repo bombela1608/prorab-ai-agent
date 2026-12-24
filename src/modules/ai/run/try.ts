@@ -4,15 +4,15 @@ import type { UserError } from "@/platform/errors";
 import { isUuid, newId } from "@/platform/ids";
 import { withTenant } from "@/platform/tenancy";
 import type { LanguageModel } from "../model";
-import { companyModels } from "../model/company";
 import { agentChanges, ANSWER_TIME_MS, PROMPT_VERSION, type AgentInput } from "../rules";
 import { checkAnswer, cleanText } from "../checks";
-import { allowedHosts, CHECK_HANDOFF_REASON, costMicrosOf, HANDOFF_REASONS } from "./answer";
+import { holdStepCost, overCostLimit, OFF_REASONS, releaseCostHold } from "../availability";
+import { allowedHosts, ANSWER_TOOLS, CHECK_HANDOFF_REASON, costMicrosOf, HANDOFF_REASONS, modelsFor } from "./answer";
 import { runLoop } from "./loop";
 import { historyOf, instructionsOf, type HistoryMessage } from "./prompt";
 import { sentencesOf } from "./sentences";
 import { clockText, localNow } from "./time";
-import { aiContext, READ_TOOLS } from "./tools";
+import { aiContext } from "./tools";
 
 // aiAgentTry (PILOT-B3): the test chat of the settings. It answers with the unsaved settings of the form, reads real
 // services, prices and free times, books nothing and stores only its cost, as an `ai_run` without a conversation.
@@ -39,10 +39,10 @@ const notFound: UserError = { code: "NOT_FOUND", message: "No assistant has this
 
 /**
  * Answers the last message of the test chat with the settings of the form over the stored ones. The messages must end
- * with one of the customer. Cost: one transaction of four reads; the loop with its model calls and tools, without a
+ * with one of the customer. Cost: one transaction of four reads and the sum of today's cost; the loop with its model calls and tools, without a
  * transaction open; one transaction with the insert of the run.
  */
-export async function tryAgent(context: RequestContext, args: TryInput, options: { model?: LanguageModel | null; clock?: () => number } = {}): Promise<{ aiTry: TryAnswer | null; errors: UserError[] }> {
+export async function tryAgent(context: RequestContext, args: TryInput, options: { model?: LanguageModel | null; fallback?: LanguageModel | null; clock?: () => number } = {}): Promise<{ aiTry: TryAnswer | null; errors: UserError[] }> {
   if (!isUuid(args.id)) return { aiTry: null, errors: [notFound] };
   const changes = agentChanges(args.input);
   if (!changes.ok) return { aiTry: null, errors: changes.errors.map(({ field, reason, message }) => invalid(["input", field], message, reason)) };
@@ -63,23 +63,31 @@ export async function tryAgent(context: RequestContext, args: TryInput, options:
     if (!agent) return null;
     const company = await tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { legalName: true, timeZone: true } });
     const widgets = await tx.channelAccount.findMany({ where: { kind: WEB, active: true }, select: { allowedOrigins: true } });
-    return { agent: { ...agent, ...changes.changes }, company, origins: widgets.flatMap((widget) => widget.allowedOrigins) };
+    const spent = await overCostLimit(tx, context.tenantId, now);
+    return { agent: { ...agent, ...changes.changes }, company, origins: widgets.flatMap((widget) => widget.allowedOrigins), spent };
   });
   if (!setting) return { aiTry: null, errors: [notFound] };
-  const { agent, company, origins } = setting;
+  const { agent, company, origins, spent } = setting;
   const clockNow = localNow(now, company.timeZone);
 
-  const model = options.model === undefined ? (await companyModels(context.tenantId)).main : options.model;
+  const [model, fallback] = await modelsFor(context.tenantId, options, null);
   if (!model) return { aiTry: { body: "", proposal: null, handoffReason: NO_MODEL, citations: [] }, errors: [] };
+  // The test chat costs as a conversation does, so it stops at the daily cost too. Its hours and switch do not count:
+  // the owner tries the assistant before switching it on.
+  if (spent) return { aiTry: { body: "", proposal: null, handoffReason: OFF_REASONS.cost_limit, citations: [] }, errors: [] };
+  // The test chat holds its cost like a conversation; one hold per try.
+  const holdId = newId();
   const history: HistoryMessage[] = messages.map((message) => ({ authorType: message.fromCustomer ? "customer" : "ai", body: message.body }));
   const loop = await runLoop({
     model,
+    fallback,
     instructions: instructionsOf({ name: company.legalName, timeZone: company.timeZone }, agent),
-    tools: READ_TOOLS,
+    tools: ANSWER_TOOLS,
     messages: historyOf(history),
     time: clockText(clockNow),
-    scope: { tenantId: context.tenantId, context: aiContext(context.tenantId, agent.id, context.requestId, now), now, zone: company.timeZone },
+    scope: { tenantId: context.tenantId, context: aiContext(context.tenantId, agent.id, context.requestId, now), now, zone: company.timeZone, conversationId: null },
     deadline: started + ANSWER_TIME_MS,
+    mayCall: () => withTenant(context.tenantId, (tx) => holdStepCost(tx, context.tenantId, holdId, new Date(clock()))),
     clock,
   });
   // The same checks as in a conversation (PILOT-B3.4): the answer stops before the first sentence that fails.
@@ -101,9 +109,10 @@ export async function tryAgent(context: RequestContext, args: TryInput, options:
       }
     }
   }
-  const answered = loop.end.kind === "answer" && problem === null;
-  await withTenant(context.tenantId, (tx) =>
-    tx.aiRun.create({
+  const answered = loop.end.kind === "answer" && problem === null && !loop.person;
+  await withTenant(context.tenantId, async (tx) => {
+    await releaseCostHold(tx, holdId);
+    await tx.aiRun.create({
       data: {
         id: newId(),
         tenantId: context.tenantId,
@@ -116,15 +125,15 @@ export async function tryAgent(context: RequestContext, args: TryInput, options:
         outputTokens: loop.outputTokens,
         costMicros: costMicrosOf(loop.costUsd),
         latencyMs: clock() - started,
-        error: problem ? `check_${problem}` : loop.end.kind === "model_failed" ? loop.end.reason : null,
+        error: problem ? `check_${problem}` : loop.end.kind === "model_failed" ? loop.end.reason : loop.end.kind === "cost_limit" ? loop.end.kind : null,
       },
-    }),
-  );
+    });
+  });
   return {
     aiTry: {
       body: sentences.join(" "),
       proposal: null,
-      handoffReason: problem ? CHECK_HANDOFF_REASON : loop.end.kind === "limit" || loop.end.kind === "model_failed" ? HANDOFF_REASONS[loop.end.kind] : null,
+      handoffReason: loop.person ? loop.person.reason : problem ? CHECK_HANDOFF_REASON : loop.end.kind === "limit" || loop.end.kind === "model_failed" ? HANDOFF_REASONS[loop.end.kind] : loop.end.kind === "cost_limit" ? OFF_REASONS.cost_limit : null,
       citations: loop.citations.map(({ citation }) => ({ documentTitle: citation.documentTitle, excerpt: citation.excerpt, score: citation.score })),
     },
     errors: [],

@@ -50,6 +50,13 @@ const KEY_PAIRS_MESSAGE = "must be id:secret pairs, each secret 32 bytes or more
 export type ProcessRole = "app" | "worker" | "task";
 const ROLE_NAMES: Record<Exclude<ProcessRole, "task">, string> = { app: "application", worker: "worker" };
 
+/**
+ * The daily cost of AI per company until we know the real cost: an answer costs less than $0.001, so 1 US dollar covers more
+ * than 1,000 answers: a pilot company does not meet it in normal use, and a flood of messages stops early (PILOT-B3,
+ * docs/tech-stack.md).
+ */
+export const AI_DAILY_COST_LIMIT_USD = 1;
+
 const boolean = z.enum(["true", "false"]).transform((value) => value === "true");
 
 const schema = z
@@ -106,6 +113,11 @@ const schema = z
      */
     AI_MODEL: z.string().min(1).optional(),
     AI_FALLBACK_MODEL: z.string().min(1).optional(),
+    /**
+     * The cost of AI that one company may use in one day, in US dollars (PILOT-B3, decided). After it, conversations go
+     * to people until midnight in the company's time zone.
+     */
+    AI_DAILY_COST_LIMIT: z.coerce.number().min(0).default(AI_DAILY_COST_LIMIT_USD),
 
     SIGN_UP_CODE: z.string().min(1).optional(),
     /**
@@ -226,6 +238,19 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const forbidden = roleProblems(result.data, role);
   if (forbidden.length > 0) throw new ConfigError(forbidden);
   return result.data;
+}
+
+/**
+ * Settings that start the process but leave a gap, as lines for the log at start (#567). TRUSTED_PROXIES=0 in the
+ * image makes every request an unknown address: all limits per IP, such as that of the portal, then share one counter.
+ */
+export function settingWarnings(settings: Config): string[] {
+  if (!isImage(settings)) return [];
+  const warnings: string[] = [];
+  if (settings.TRUSTED_PROXIES === 0) {
+    warnings.push("TRUSTED_PROXIES is 0: no request has a known address, so every limit per IP counts all requests together.");
+  }
+  return warnings;
 }
 
 let current: Config | undefined;

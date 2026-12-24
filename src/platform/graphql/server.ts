@@ -3,6 +3,7 @@ import {
   GraphQLObjectType,
   GraphQLSchema,
   Kind,
+  NoSchemaIntrospectionCustomRule,
   type DefinitionNode,
   type DocumentNode,
   type ExecutionResult,
@@ -260,6 +261,18 @@ function queryMistakes(selectionLimit?: SelectionLimit): Plugin<GraphQLContext> 
   };
 }
 
+/**
+ * Refuses `__schema` and `__type` with VALIDATION; `__typename` stays. For an endpoint whose schema strangers need not
+ * read (#567). Cost: one more rule in the validation of a request, which Yoga keeps per document text.
+ */
+function noIntrospection(): Plugin<GraphQLContext> {
+  return {
+    onValidate({ addValidationRule }) {
+      addValidationRule(NoSchemaIntrospectionCustomRule);
+    },
+  };
+}
+
 function withoutMessage(value: unknown): unknown {
   if (value instanceof Error) return errorFields(value);
   if (typeof value !== "object" || value === null || typeof (value as { message?: unknown }).message !== "string") return value;
@@ -310,6 +323,8 @@ export function createGraphQLServer(options: {
   publicLimit?: PublicLimit;
   /** The largest request the endpoint takes, for public endpoints whose requests anybody can write. */
   selectionLimit?: SelectionLimit;
+  /** False refuses introspection of the schema, such as on the portal in production. True by default. */
+  introspection?: boolean;
 }) {
   const stored = options.storedOperations ?? {};
   return createYoga<{ requestId?: string }, GraphQLContext>({
@@ -344,6 +359,7 @@ export function createGraphQLServer(options: {
       }),
       accessRules(options.publicLimit),
       queryMistakes(options.selectionLimit),
+      ...(options.introspection === false ? [noIntrospection()] : []),
     ],
     maskedErrors: {
       maskError(error) {

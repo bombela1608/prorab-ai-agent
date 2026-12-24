@@ -1316,6 +1316,16 @@ create table ai_citation (
 create index on ai_citation (tenant_id, ai_run_id);
 select apply_tenant_policy('ai_citation');
 
+create table ai_cost_hold (
+  id uuid primary key,
+  tenant_id uuid not null references tenant (id),
+  amount_micros bigint not null,
+  created_at timestamptz not null default now(),
+  unique (tenant_id, id)
+);
+create index on ai_cost_hold (tenant_id, created_at);
+select apply_tenant_policy('ai_cost_hold');
+
 alter table handoff add foreign key (tenant_id, conversation_id) references conversation (tenant_id, id);
 alter table handoff add foreign key (tenant_id, ai_run_id) references ai_run (tenant_id, id);
 alter table handoff add foreign key (tenant_id, accepted_by) references membership (tenant_id, id);
@@ -1573,6 +1583,8 @@ create table quote (
   decline_reason text,
   pdf_file_id uuid,
   pdf_checksum text,
+  emailed_at timestamptz,
+  accepted_emailed_at timestamptz,
   link_version integer not null default 1,
   created_by_type text not null check (created_by_type in ('member', 'customer', 'visitor', 'ai', 'api_key', 'workflow', 'support', 'system')),
   created_by_id uuid,

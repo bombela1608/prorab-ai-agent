@@ -10,6 +10,7 @@ import { errorFields, log } from "@/platform/log";
 import { PROBLEM_TYPE } from "@/platform/request";
 import { countAttempt, forgetAttempt, ipSubject, secondsLeft } from "@/platform/rate-limit";
 import { asSystem, SERVING_STATUS, withTenant } from "@/platform/tenancy";
+import { aiOff, officeState } from "@/modules/ai/availability";
 import { CONVERSATION_TOPIC } from "./live";
 import { WEB } from "./rules";
 import { proofChallenge, readVisitorToken, solvedProofEnds, visitorHash, visitorToken, widgetKeys } from "./tokens";
@@ -167,7 +168,8 @@ const startInput = z.object({
  * POST /widget/sessions: a token for the visitor. A valid resume token keeps the visitor and counts no limit. A new
  * session counts against the limits of the IP and the company; above their thresholds it needs a proof of work.
  * Opening the chat stores nothing.
- * Cost: one read of the widget, and for a new session two counting statements, plus one for a proof.
+ * Cost: one read of the widget, and for a new session two counting statements, plus one for a proof; the reads of
+ * `aiOff`, at most four, for `ai_answers`.
  */
 export async function startWidgetSession(request: Request, now: Date = new Date()): Promise<Response> {
   const refused = hostRefusal(request);
@@ -223,8 +225,8 @@ export async function startWidgetSession(request: Request, now: Date = new Date(
       company_name: widget.companyName,
       greeting: widget.settings.greeting ?? "",
       ...(widget.settings.color ? { color: widget.settings.color } : {}),
-      // No AI answers before PILOT-B3.
-      ai_answers: false,
+      // Whether AI answers now: switched on, in its hours and below its daily cost (PILOT-B3.5).
+      ai_answers: !onlyPerson && (await withTenant(widget.tenantId, (tx) => aiOff(tx, widget.tenantId, now))) === null,
       only_person: onlyPerson,
     },
     { status: 201 },
@@ -327,10 +329,17 @@ function run(command: Command<unknown, unknown>, widget: Widget, now: Date, inpu
 }
 
 /** The answer of /widget/person and /widget/contact: whether people answer now, and whether a contact is needed. */
-async function personAnswer(widget: Widget, conversationId: string): Promise<Response> {
-  const conversation = await withTenant(widget.tenantId, (tx) => tx.conversation.findUniqueOrThrow({ where: { id: conversationId }, select: { visitorPhone: true, visitorEmail: true } }));
-  // Opening hours of the chat come with PILOT-B3; until then a person is always asked for.
-  return Response.json({ is_open: true, contact_needed: !conversation.visitorPhone && !conversation.visitorEmail });
+async function personAnswer(widget: Widget, conversationId: string, now: Date): Promise<Response> {
+  const { conversation, office } = await withTenant(widget.tenantId, async (tx) => ({
+    conversation: await tx.conversation.findUniqueOrThrow({ where: { id: conversationId }, select: { visitorPhone: true, visitorEmail: true } }),
+    // The visitor reads whether the office is open now, or when it opens next (PILOT-B3.5).
+    office: await officeState(tx, now),
+  }));
+  return Response.json({
+    is_open: office.open,
+    ...(office.opensAt ? { opens_at: office.opensAt.toISOString() } : {}),
+    contact_needed: !conversation.visitorPhone && !conversation.visitorEmail,
+  });
 }
 
 /** POST /widget/person: the visitor asks for a person. */
@@ -339,7 +348,7 @@ export async function askForPerson(request: Request, now: Date = new Date()): Pr
   if (visitor instanceof Response) return visitor;
   const result = await run(requestPerson, visitor.widget, now, { channelId: visitor.widget.id, visitorHash: visitor.hash });
   if (!result.ok) return refusal(result.errors);
-  return personAnswer(visitor.widget, (result.value as { conversationId: string }).conversationId);
+  return personAnswer(visitor.widget, (result.value as { conversationId: string }).conversationId, now);
 }
 
 /** POST /widget/contact: name, phone and email of the visitor. */
@@ -351,7 +360,7 @@ export async function saveWidgetContact(request: Request, now: Date = new Date()
   const text = (value: unknown) => (typeof value === "string" ? value : null);
   const result = await run(saveVisitorContact, visitor.widget, now, { channelId: visitor.widget.id, visitorHash: visitor.hash, name: text(body.name), phone: text(body.phone), email: text(body.email) });
   if (!result.ok) return refusal(result.errors);
-  return personAnswer(visitor.widget, (result.value as { conversationId: string }).conversationId);
+  return personAnswer(visitor.widget, (result.value as { conversationId: string }).conversationId, now);
 }
 
 /**
