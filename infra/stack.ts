@@ -45,6 +45,8 @@ export interface ProrabProps extends cdk.StackProps {
   domain: string;
   /** The DNS zone of the domain, from infra/base.ts. */
   zone: route53.IHostedZone;
+  /** Returned emails and complaints of SES, from infra/base.ts. They go to the alarm address. */
+  emailFeedback: sns.ITopic;
   /** Email of the person who reacts to an alarm. */
   alarmEmail: string;
   /** Tag of the image in the repository: the Git commit that `npm run release` built. */
@@ -333,6 +335,10 @@ export class ProrabStack extends cdk.Stack {
     });
 
     this.alarms({ alarmEmail, app, workerLogs });
+    // SES already stops sending to an address that bounced or complained (suppression list of the account). Until
+    // PILOT-B8 marks the contact, a person reads each report: the volume of the pilot is small.
+    // Made here, not with addSubscription: that puts it into the base stack, which a release also deploys alone.
+    new sns.Subscription(this, "EmailFeedbackToAlarms", { topic: props.emailFeedback, protocol: sns.SubscriptionProtocol.EMAIL, endpoint: alarmEmail });
 
     new cdk.CfnOutput(this, "ClusterName", { value: cluster.clusterName });
     new cdk.CfnOutput(this, "AppService", { value: app.service.serviceName });

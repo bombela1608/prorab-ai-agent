@@ -5,7 +5,7 @@ import { dateInZone } from "@/platform/time/zones";
 const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" });
 const clockOf = (zone: string) => new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", hour: "2-digit", minute: "2-digit" });
 
-/** The time of now as the model reads it, at the end of the instructions. */
+/** The time of now as the model reads it, in a message of the system after the conversation (#685). */
 export function clockText(now: { date: string; weekday: string; time: string }): string {
   return `(Now it is ${now.weekday}, ${now.date}, ${now.time}.)`;
 }
