@@ -11,7 +11,9 @@ for (const width of [1280, 390]) {
     const numbers = page.getByRole("region", { name: "This month" });
     await expect(numbers).toBeVisible();
     for (const [label, list] of [
-      ["Active orders", /^\/t\/alpha\/orders$/],
+      // #433: each number opens its list with the same period and location; with no location chosen, only the statuses.
+      ["Active orders", /^\/t\/alpha\/orders\?view=all&status=ACTIVE$/],
+      ["Revenue", /^\/t\/alpha\/payments\?from=\d{4}-\d{2}-01&to=\d{4}-\d{2}-\d{2}$/],
       // PILOT-F7.D25: the leads created in the period of the numbers.
       ["New leads", /^\/t\/alpha\/leads\?view=list&from=\d{4}-\d{2}-01&to=\d{4}-\d{2}-\d{2}&step=created$/],
     ] as const) {

@@ -58,6 +58,7 @@ export function CustomerView({
   now: number;
 }) {
   const customer = data.customer as Customer;
+  const credit = data.customer?.credit ?? null;
   const { timeZone, country } = data.tenant;
   const router = useRouter();
   const client = useClient();
@@ -242,6 +243,16 @@ export function CustomerView({
               </div>
             ))}
           </dl>
+          {/* Credit (PILOT-F5): only when there is some, and only to a person who may read payments, as the API gives zero to others. */}
+          {can("payment.read") && credit && BigInt(credit.amount) > BigInt(0) && (
+            <div role="group" aria-labelledby="customer-credit" className="rounded-card border border-border p-3">
+              <p id="customer-credit" className="text-sm text-text-muted">
+                {t("customers.credit")}
+              </p>
+              <p className="text-lg font-semibold">{formatMoney(credit.amount, credit.currency)}</p>
+              <p className="text-sm text-text-muted">{t("customers.creditHint")}</p>
+            </div>
+          )}
         </DetailsPanel>
         <div data-tour={TOUR_TARGET.customerHistory}>
           <Tabs label={t("customers.views")} items={tabs} value={shown} />

@@ -1,0 +1,36 @@
+{
+  "name": "A service at the shop needs no address",
+  "kind": "ordinary",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "Can you fix a torn window screen?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "find_services",
+              "arguments": {
+                "search": "screen"
+              }
+            }
+          ]
+        },
+        {
+          "text": "Yes, screen repair costs {{price:Screen repair}}. You bring the screen to our shop, so we need no address."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "find_services"
+    ],
+    "say": [
+      "45.00 USD",
+      "our shop"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

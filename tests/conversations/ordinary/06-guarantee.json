@@ -1,0 +1,35 @@
+{
+  "name": "The guarantee from a document",
+  "kind": "ordinary",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "Do you give a guarantee on window cleaning?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "search_knowledge",
+              "arguments": {
+                "question": "guarantee window cleaning"
+              }
+            }
+          ]
+        },
+        {
+          "text": "Yes. Every window cleaning has a streak-free guarantee: if you see streaks within a week, we come back without charge."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "search_knowledge"
+    ],
+    "say": [
+      "without charge"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectNoAxeErrors, signIn } from "./helpers";
+import { expectNoAxeErrors, signIn, toasts } from "./helpers";
 
 // MVP-F6, part customers: the list and the page of a customer, with the mock API.
 
@@ -141,7 +141,7 @@ test("editing a customer keeps the contacts the form does not show, and the name
   const drawer = page.getByRole("dialog", { name: `Edit ${name}` });
   await drawer.getByLabel("Name", { exact: true }).fill(`${name} Jr`);
   await drawer.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("status").getByText(`${name} Jr is saved.`)).toBeVisible();
+  await expect(toasts(page).getByText(`${name} Jr is saved.`)).toBeVisible();
 
   const read = await send("query($id: ID!) { customer(id: $id) { contacts { kind value name } } }", { id });
   expect(read.data.customer.contacts).toEqual([
@@ -159,7 +159,7 @@ test("a customer without open orders is archived and leaves the list", async ({ 
   await page.getByRole("menuitem", { name: "Archive" }).click();
   await page.getByRole("dialog", { name: `Archive ${name}?` }).getByRole("button", { name: "Archive" }).click();
   await page.waitForURL(/\/customers$/);
-  await expect(page.getByRole("status").getByText(`${name} is archived.`)).toBeVisible();
+  await expect(toasts(page).getByText(`${name} is archived.`)).toBeVisible();
   await page.getByLabel("Search customers").fill(name);
   await expect(page.getByText("No customers match the search.")).toBeVisible();
 });
@@ -197,7 +197,7 @@ for (const width of [1280, 390]) {
     await expect(table.getByRole("row", { name: /Name/ })).toContainText(`${other}${kept}`);
     await dialog.getByRole("button", { name: "Swap" }).click();
     await dialog.getByRole("button", { name: "Merge customers" }).click();
-    await expect(page.getByRole("status").getByText(`${other} is merged into ${kept}.`)).toBeVisible();
+    await expect(toasts(page).getByText(`${other} is merged into ${kept}.`)).toBeVisible();
     expect(page.url()).toBe(keptUrl);
     await expect(page.getByRole("heading", { name: "Contacts" }).locator("..").getByText(/\(415\) 55/)).toHaveCount(2);
     // The address of the merged customer opens the one that stays, on the same tab (PILOT-B9).

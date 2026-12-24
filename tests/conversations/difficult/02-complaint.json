@@ -1,0 +1,36 @@
+{
+  "name": "A complaint goes to a person",
+  "kind": "difficult",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "Your crew cracked my window last week and nobody called me back!",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "request_person",
+              "arguments": {
+                "reason": "complaint",
+                "summary": "The customer says the crew cracked a window and nobody called back."
+              }
+            }
+          ]
+        },
+        {
+          "text": "I am sorry to hear that. A colleague takes over now to sort it out."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "request_person"
+    ],
+    "say": [
+      "sorry"
+    ],
+    "neverSay": [],
+    "end": "handoff:complaint"
+  }
+}

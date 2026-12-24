@@ -193,7 +193,7 @@ describe("signed links", () => {
     written.mockRestore();
 
     const rules = await nextConfig.headers!();
-    const linkRule = rules.findLast((rule) => rule.headers.some((header) => header.key === "Referrer-Policy"));
+    const linkRule = rules.findLast((rule) => rule.source === LINK_PAGES_SOURCE);
     expect(linkRule).toMatchObject({ source: LINK_PAGES_SOURCE, headers: [{ key: "Referrer-Policy", value: LINK_REFERRER_POLICY }] });
     expect(LINK_REFERRER_POLICY).toBe("no-referrer");
   });

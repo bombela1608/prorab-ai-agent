@@ -100,3 +100,9 @@ export async function freshRecord<Kind extends keyof FreshRecords>(page: Page, k
   expect(answer.ok(), await answer.text()).toBe(true);
   return (await answer.json()) as FreshRecords[Kind];
 }
+
+/**
+ * The toasts (src/ui/toast.tsx), the status with aria-live. Not any status of the page: while the dev server compiles,
+ * its indicator is a status too ("Compiling...", no aria-live), and getByRole("status") found two (#685, #573).
+ */
+export const toasts = (scope: Page) => scope.getByRole("status").and(scope.locator("[aria-live]"));

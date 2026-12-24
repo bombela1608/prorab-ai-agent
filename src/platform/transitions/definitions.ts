@@ -46,6 +46,8 @@ import {
   withdrawOpenQuotes,
   withinAuthorLimits,
 } from "@/modules/quotes/workflow";
+import { cancelsAtOnce, chargeLateFee, decisionTask, needsDecision, refundTask } from "@/modules/orders/cancel";
+import { clearHoldReason, fulfilmentStarted, holdTask, noFulfilmentStarted } from "@/modules/orders/workflow";
 import { mustTransition } from "./index";
 
 // The workflows of the MVP, as in docs/state-machines.md#mvp-transitions. `npm run check` compares these rows with
@@ -103,6 +105,11 @@ export interface Workflow {
    * #541). The transition calls it before it locks the record, so two changes never wait for each other.
    */
   lockFirst?: (scope: CommandScope, id: string) => Promise<void>;
+  /**
+   * Columns that a CHECK allows only in one status. They are emptied in the same update that leaves it, because a
+   * check runs on each statement and an effect after the update would come too late (#442).
+   */
+  onlyIn?: { status: string; columns: readonly string[] };
 }
 
 const row = (from: string, event: string, to: string): TransitionRow => ({ from, event, to });
@@ -371,14 +378,23 @@ export const SALES_ORDER: Workflow = {
   initial: "requested",
   rows: [
     { ...row("requested", "confirmed", "confirmed"), guard: visitHeld, effects: [confirmHeldVisits] },
-    { ...row("requested", "declined", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits] },
-    { ...row("requested", "request_expired", "cancelled"), effects: [cancelOpenVisits] },
-    { ...row("requested", "customer_cancelled", "cancelled"), effects: [cancelOpenVisits] },
-    { ...row("confirmed", "customer_cancelled", "cancelled"), effects: [cancelOpenVisits] },
+    { ...row("requested", "declined", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits, refundTask] },
+    { ...row("requested", "request_expired", "cancelled"), effects: [cancelOpenVisits, refundTask] },
+    { ...row("requested", "customer_cancelled", "cancelled"), effects: [cancelOpenVisits, refundTask] },
+    // The rule for late cancelling (PILOT-B6): the fee is drafted before the visits that make it late are cancelled.
+    { ...row("confirmed", "customer_cancelled", "cancelled"), guard: cancelsAtOnce, effects: [chargeLateFee, cancelOpenVisits, refundTask] },
+    { ...row("confirmed", "customer_cancelled", "confirmed"), guard: needsDecision, effects: [decisionTask] },
     row("confirmed", "work_started", "in_progress"),
-    { ...row("confirmed", "business_cancelled", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits] },
+    { ...row("confirmed", "hold_placed", "on_hold"), effects: [cancelOpenVisits, holdTask] },
+    { ...row("confirmed", "business_cancelled", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits, refundTask] },
+    { ...row("in_progress", "hold_placed", "on_hold"), guard: noVisitRunning, effects: [cancelOpenVisits, holdTask] },
     { ...row("in_progress", "work_completed", "completed"), effects: [billOrder] },
-    { ...row("in_progress", "business_cancelled", "cancelled"), guard: cancelGuard(reasonGiven), effects: [cancelOpenVisits] },
+    { ...row("in_progress", "business_cancelled", "cancelled"), guard: cancelGuard(reasonGiven), effects: [cancelOpenVisits, refundTask] },
+    { ...row("on_hold", "hold_released", "confirmed"), guard: noFulfilmentStarted, effects: [clearHoldReason] },
+    { ...row("on_hold", "hold_released", "in_progress"), guard: fulfilmentStarted, effects: [clearHoldReason] },
+    { ...row("on_hold", "business_cancelled", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits, refundTask] },
+    // The order needs a new visit; when it is finished, the order is completed and new lines are billed (PILOT-B6).
+    { ...row("completed", "rework_opened", "in_progress"), guard: reasonGiven },
     { ...row("completed", "settled", "closed"), guard: nothingToBill },
   ],
 };
@@ -386,6 +402,8 @@ export const SALES_ORDER: Workflow = {
 export const APPOINTMENT: Workflow = {
   machine: "appointment",
   initial: "held",
+  // The address of a time held in the chat, before the customer exists, leaves with the hold (PILOT-B3).
+  onlyIn: { status: "held", columns: ["held_address"] },
   rows: [
     { ...row("held", "confirmed", "scheduled"), guard: holdKept, effects: [holdEnds] },
     { ...row("held", HOLD_EXPIRED, "cancelled"), guard: holdOver, effects: [freeTime] },
@@ -617,7 +635,7 @@ export const QUOTE: Workflow = {
     { ...row("sent", "viewed", "sent"), effects: [recordViewed] },
     { ...row("sent", "accepted", "accepted"), guard: stillValid, effects: [recordAcceptance, acceptedOrder, leadAccepted, tellAuthor] },
     { ...row("sent", "declined", "declined"), effects: [recordDecline, closeForLead, tellAuthor] },
-    { ...row("sent", "validity_elapsed", "expired"), effects: [closeForLead] },
+    { ...row("sent", "validity_elapsed", "expired"), effects: [closeForLead, tellAuthor] },
     { ...row("sent", "revised", "superseded"), effects: [makeNextRevision] },
     { ...row("sent", "withdrawn", "withdrawn"), effects: [closeForLead] },
     { ...row("pending_approval", "approved", "sent"), guard: approverCovers, effects: [approveRequest, leadQuoted, freezeAndStartValidity] },
@@ -630,7 +648,7 @@ export const QUOTE: Workflow = {
  * The workflows that follow the pilot table of docs/state-machines.md: the table of the pilot takes the place of the MVP
  * table for each of them. A story moves a workflow here when it builds the pilot rows of it.
  */
-export const PILOT_WORKFLOWS: ReadonlySet<string> = new Set([LEAD.machine, CONVERSATION.machine, KNOWLEDGE_DOCUMENT_VERSION.machine, QUOTE.machine, INVOICE.machine, PAYMENT.machine]);
+export const PILOT_WORKFLOWS: ReadonlySet<string> = new Set([LEAD.machine, SALES_ORDER.machine, CONVERSATION.machine, KNOWLEDGE_DOCUMENT_VERSION.machine, QUOTE.machine, INVOICE.machine, PAYMENT.machine]);
 
 /** Every workflow by machine. A story adds guards and effects to its rows, not new rows. */
 export const WORKFLOWS: ReadonlyMap<string, Workflow> = new Map(

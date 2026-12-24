@@ -66,7 +66,32 @@ const itemInput = z.object({
   taxCategory: z.string().nullish(),
   price: money.nullish(),
   place: z.enum(["CUSTOMER", "LOCATION"]).nullish(),
+  requirements: z.array(z.object({ skillId: id.nullish(), resourceKind: z.string().nullish(), quantity: z.number().int() })).nullish(),
 });
+
+/**
+ * The problems of the skills a service needs (PILOT-B6): each names a skill that exists, once, for at least one person.
+ * Resources such as rooms or vehicles come later, so `resourceKind` is refused.
+ */
+async function requirementProblems(scope: CommandScope, requirements: z.infer<typeof itemInput>["requirements"]): Promise<UserError[]> {
+  if (!requirements) return [];
+  const errors: UserError[] = [];
+  const seen = new Set<string>();
+  requirements.forEach((requirement, index) => {
+    const field = ["input", "requirements", String(index)];
+    if (requirement.resourceKind != null) errors.push(invalid([...field, "resourceKind"], "Only skills can be needed for now."));
+    else if (!requirement.skillId) errors.push(invalid([...field, "skillId"], "Choose the skill.", "required"));
+    else if (seen.has(requirement.skillId)) errors.push(invalid([...field, "skillId"], "This skill is needed once already.", "taken"));
+    if (requirement.skillId) seen.add(requirement.skillId);
+    if (requirement.quantity < 1) errors.push(invalid([...field, "quantity"], "At least one person is needed.", "not_positive"));
+  });
+  if (errors.length > 0 || seen.size === 0) return errors;
+  const known = new Set((await scope.tx.skill.findMany({ where: { id: { in: [...seen] } }, select: { id: true } })).map((skill) => skill.id));
+  requirements.forEach((requirement, index) => {
+    if (requirement.skillId && !known.has(requirement.skillId)) errors.push(invalid(["input", "requirements", String(index), "skillId"], "The skill does not exist."));
+  });
+  return errors;
+}
 
 /**
  * Creates or changes a service. It needs a name, a unit, a duration and a price, which can be zero. The price goes into
@@ -98,6 +123,7 @@ export const saveCatalogItem = defineCommand({
     if (sku && (await tx.catalogItem.count({ where: { sku, id: itemId ? { not: itemId } : undefined } })) > 0) {
       errors.push(invalid(["input", "sku"], "Another service has this SKU.", "taken"));
     }
+    errors.push(...(await requirementProblems(scope, input.requirements)));
     if (errors.length > 0) return refused(...errors);
 
     const data = { kind: "service", name, unit, sku, durationMinutes: input.durationMinutes!, trackStock: false, taxCategory: input.taxCategory?.trim() || STANDARD_TAX_CATEGORY, updatedAt: now };
@@ -121,6 +147,13 @@ export const saveCatalogItem = defineCommand({
       create: { id: newId(), tenantId, priceListId: list.id, catalogItemId: savedId, amount: input.price!.amount, createdAt: now, updatedAt: now },
       update: { amount: input.price!.amount, updatedAt: now, version: { increment: 1 } },
     });
+    // A save without requirements keeps the ones the service has; a list, also an empty one, replaces them.
+    if (input.requirements) {
+      await tx.serviceRequirement.deleteMany({ where: { catalogItemId: savedId } });
+      await tx.serviceRequirement.createMany({
+        data: input.requirements.map((requirement) => ({ id: newId(), tenantId, catalogItemId: savedId, skillId: requirement.skillId!, quantity: requirement.quantity, createdAt: now, updatedAt: now })),
+      });
+    }
     return ok({ id: savedId });
   },
 });

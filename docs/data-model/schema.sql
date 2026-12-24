@@ -325,10 +325,14 @@ create table auth_token (
   attempts integer not null default 0,
   expires_at timestamptz not null,
   used_at timestamptz,
+  email text,
+  code_hash text,
+  browser_hash text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
-  unique (token_hash)
+  unique (token_hash),
+  check (subject_type <> 'customer_account' or (tenant_id is not null and email is not null))
 );
 create index on auth_token (expires_at);
 grant select, insert, update, delete on auth_token to app_system;
@@ -1110,6 +1114,7 @@ create table conversation (
   locale text,
   previous_id uuid,
   ai_turn integer not null default 0,
+  ai_shown_turn integer,
   is_spam boolean not null default false,
   waiting_since timestamptz,
   last_message_at timestamptz not null,
@@ -1311,6 +1316,16 @@ create table ai_citation (
 create index on ai_citation (tenant_id, ai_run_id);
 select apply_tenant_policy('ai_citation');
 
+create table ai_cost_hold (
+  id uuid primary key,
+  tenant_id uuid not null references tenant (id),
+  amount_micros bigint not null,
+  created_at timestamptz not null default now(),
+  unique (tenant_id, id)
+);
+create index on ai_cost_hold (tenant_id, created_at);
+select apply_tenant_policy('ai_cost_hold');
+
 alter table handoff add foreign key (tenant_id, conversation_id) references conversation (tenant_id, id);
 alter table handoff add foreign key (tenant_id, ai_run_id) references ai_run (tenant_id, id);
 alter table handoff add foreign key (tenant_id, accepted_by) references membership (tenant_id, id);
@@ -1448,9 +1463,10 @@ create table skill (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
-  unique (tenant_id, id),
-  unique (tenant_id, name)
+  unique (tenant_id, id)
 );
+-- Names are unique in a company without regard to case.
+create unique index skill_tenant_id_lower_name_key on skill (tenant_id, lower(name));
 select apply_tenant_policy('skill');
 
 create table employee_skill (
@@ -1507,7 +1523,8 @@ create table service_requirement (
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  check (num_nonnulls(skill_id, resource_kind) = 1)
+  check (num_nonnulls(skill_id, resource_kind) = 1),
+  check (quantity > 0)
 );
 create index on service_requirement (tenant_id, catalog_item_id);
 select apply_tenant_policy('service_requirement');
@@ -1568,6 +1585,8 @@ create table quote (
   decline_reason text,
   pdf_file_id uuid,
   pdf_checksum text,
+  emailed_at timestamptz,
+  accepted_emailed_at timestamptz,
   link_version integer not null default 1,
   created_by_type text not null check (created_by_type in ('member', 'customer', 'visitor', 'ai', 'api_key', 'workflow', 'support', 'system')),
   created_by_id uuid,
@@ -1661,7 +1680,8 @@ create table shift (
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  check (ends_at > starts_at)
+  check (ends_at > starts_at),
+  exclude using gist (tenant_id with =, employee_id with =, tstzrange(starts_at, ends_at) with &&)
 );
 create index on shift (tenant_id, employee_id, starts_at);
 select apply_tenant_policy('shift');
@@ -1858,11 +1878,13 @@ create table customer_account (
   terms_accepted_at timestamptz not null,
   email_verified_at timestamptz,
   disabled_at timestamptz,
+  sessions_ended_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  unique (tenant_id, email)
+  unique (tenant_id, email),
+  check (email = lower(email))
 );
 create index on customer_account (tenant_id, customer_id);
 select apply_tenant_policy('customer_account');

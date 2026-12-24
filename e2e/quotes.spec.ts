@@ -113,7 +113,8 @@ test("two windows with one draft do not overwrite each other without a question"
 /** Starts a quote from the first customer of alpha with one service at the given price, and waits until it is saved. */
 async function startQuote(page: Page, role: string, price?: string) {
   await signIn(page, role, "/t/alpha/customers");
-  await page.getByRole("table").getByRole("row").nth(1).getByRole("button").first().click();
+  // A table on a computer, a list on a phone: the name opens the customer in both.
+  await page.getByRole("main").getByRole("button", { name: "Jane Stone", exact: true }).first().click();
   await page.getByRole("link", { name: "New quote" }).click();
   await expect(page.getByRole("heading", { name: /^New quote for / })).toBeVisible();
   await page.getByLabel("Service 1", { exact: true }).selectOption({ index: 1 });
@@ -144,6 +145,8 @@ test("a quote starts from a customer, is reviewed as the customer gets it, sent,
   const revisions = page.getByRole("navigation", { name: "Revisions" });
   await expect(revisions.getByRole("listitem").first()).toContainText("Replaced");
   await expect(revisions.getByRole("link", { name: "Revision 2" })).toHaveAttribute("aria-current", "page");
+  // What the customer sees at the link of the replaced revision.
+  await expect(revisions.getByRole("listitem").first().getByRole("link", { name: /^As the customer sees it/ })).toHaveAttribute("href", /\/q\/.+/);
   await expect(page.getByLabel("Qty").first()).toBeVisible();
 });
 
@@ -159,3 +162,104 @@ test("a quote of operations below the price list waits for an approval, and can 
   await page.getByRole("button", { name: "Withdraw the quote" }).click();
   await expect(page.getByRole("heading", { level: 1 }).locator("..").getByText("Withdrawn", { exact: true })).toBeVisible();
 });
+
+// PILOT-F4.6 (#425): the way on from a quote, at the width of a computer and of a phone.
+for (const width of [1280, 390]) {
+  test.describe(`the way on, at ${width} px`, () => {
+    test.use({ viewport: { width, height: 844 } });
+
+    test("a quote starts from a lead of a customer, sending it moves the lead to Quoted, and its link can be copied", async ({ page, context }) => {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      await signIn(page, "Owner", "/t/alpha/leads");
+      await page.getByRole("link", { name: "Rachel Cole", exact: true }).first().click();
+      await page.getByRole("link", { name: "New quote" }).click();
+      await expect(page.getByRole("heading", { name: "New quote for Rachel Cole" })).toBeVisible();
+      await page.getByLabel("Service 1", { exact: true }).selectOption({ index: 1 });
+      await expect(page).toHaveURL(/\/t\/alpha\/quotes\/[^/n][^/]*$/);
+      await expect(page.getByText("From the lead")).toContainText("Rachel Cole");
+      await page.getByRole("button", { name: "Review and send" }).click();
+      await page.getByRole("button", { name: /^Send to / }).click();
+
+      const link = page.getByRole("textbox", { name: "Link for the customer" });
+      await expect(link).toHaveValue(/\/q\/.+/);
+      await page.getByRole("button", { name: "Copy link" }).click();
+      await expect(page.getByText("Link copied.")).toBeVisible();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await link.inputValue());
+      await expectNoAxeErrors(page);
+
+      await page.getByRole("link", { name: "Rachel Cole", exact: true }).click();
+      await expect(page.getByRole("heading", { level: 1 }).locator("..").getByText("Quoted", { exact: true })).toBeVisible();
+    });
+
+    test("an accepted quote leads to its order, and Plan visit opens planning there", async ({ page }) => {
+      await signIn(page, "Owner", "/t/alpha/quotes?view=accepted");
+      // A table on a computer, a list on a phone: the number opens the quote in both.
+      await page.getByRole("main").getByRole("button", { name: /^Q-\d+$/ }).first().click();
+      await expect(page.getByText(/^The customer accepted\. Order SO-\d+ was made\.$/)).toBeVisible();
+      await expectNoAxeErrors(page);
+      await page.getByRole("link", { name: "Plan visit" }).click();
+      await expect(page.getByRole("dialog", { name: /^Plan visit for order SO-\d+$/ })).toBeVisible();
+      // The address forgets the request, so a reload shows the order without the dialog.
+      await expect(page).toHaveURL(/\/t\/alpha\/orders\/[^/?]+$/);
+      await page.reload();
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    });
+  });
+}
+
+// PILOT-F4.3 (#421): the approval of a quote and an acceptance by phone, at the width of a computer and of a phone.
+for (const width of [1280, 390]) {
+  test.describe(`approval and phone, at ${width} px`, () => {
+    test.use({ viewport: { width, height: 844 } });
+
+    test("a quote that waits names who approves it; sent back with a comment, the author reads it, and once approved it is sent", async ({ page }) => {
+      await startQuote(page, "Operations", "1.00");
+      const address = page.url();
+      await page.getByRole("button", { name: "Review and send" }).click();
+      await page.getByRole("button", { name: /^Send to / }).click();
+      await expect(page.getByText(/^Quote Q-\d+ waits for approval by Sam Ortiz before it goes to the customer\.$/)).toBeVisible();
+      await expectNoAxeErrors(page);
+
+      await signIn(page, "Admin", new URL(address).pathname);
+      await page.getByRole("button", { name: "Send back" }).click();
+      const back = page.getByRole("form", { name: "What should change?" });
+      await back.getByRole("button", { name: "Send back to the author" }).click();
+      await expect(back.getByText("Fill this in.")).toBeVisible();
+      await back.getByRole("textbox", { name: "What should change?" }).fill("Keep the discount within 10%.");
+      await expectNoAxeErrors(page);
+      await back.getByRole("button", { name: "Send back to the author" }).click();
+      await expect(page.getByRole("heading", { level: 1 }).locator("..").getByText("Draft", { exact: true })).toBeVisible();
+
+      await signIn(page, "Operations", new URL(address).pathname);
+      await expect(page.getByText(/sent the quote back$/)).toBeVisible();
+      await expect(page.getByText("Keep the discount within 10%.")).toBeVisible();
+      await page.getByRole("button", { name: "Review and send" }).click();
+      await page.getByRole("button", { name: /^Send to / }).click();
+      // The author does not approve their own quote, though operations may approve others.
+      await expect(page.getByRole("heading", { level: 1 }).locator("..").getByText("To approve", { exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Withdraw" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Approve and send" })).toHaveCount(0);
+
+      await signIn(page, "Admin", new URL(address).pathname);
+      await page.getByRole("button", { name: "Approve and send" }).click();
+      await expect(page.getByRole("heading", { level: 1 }).locator("..").getByText("Sent", { exact: true })).toBeVisible();
+    });
+
+    test("an acceptance by phone is recorded with a note", async ({ page }) => {
+      await startQuote(page, "Owner");
+      await page.getByRole("button", { name: "Review and send" }).click();
+      await page.getByRole("button", { name: /^Send to / }).click();
+      await page.getByRole("button", { name: "Accepted by phone" }).click();
+      const form = page.getByRole("form", { name: "How did the customer agree?" });
+      await form.getByRole("button", { name: "Record the acceptance" }).click();
+      await expect(form.getByText("Fill this in.")).toBeVisible();
+      await form.getByRole("textbox", { name: "How did the customer agree?" }).fill("Called on Monday, agreed to the total.");
+      await expectNoAxeErrors(page);
+      await form.getByRole("button", { name: "Record the acceptance" }).click();
+      await expect(page.getByRole("heading", { level: 1 }).locator("..").getByText("Accepted", { exact: true })).toBeVisible();
+      await expect(page.getByRole("definition").filter({ hasText: "Recorded by the company" })).toBeVisible();
+      await expect(page.getByRole("definition").filter({ hasText: "Called on Monday, agreed to the total." })).toBeVisible();
+    });
+  });
+}

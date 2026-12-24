@@ -79,4 +79,19 @@ describe("proxy", () => {
     // The application host has no /graphql of its own: it is not sent to the portal.
     expect(proxy(new NextRequest("http://localhost:3000/graphql")).headers.get("x-middleware-rewrite")).toBeNull();
   });
+
+  // PILOT-F4: the page of a quote link and its forms, with the policy of the pages and its nonce.
+  it("sends /q/<token> of a company host to the portal page, with a Content-Security-Policy", async () => {
+    const proxy = await proxyWith({});
+    for (const path of ["/q/abc.def", "/q/abc.def/accept", "/q/abc.def/decline"]) {
+      const answer = proxy(new NextRequest(`http://alpha.localhost:3000${path}?refused=required`));
+      const rewrite = new URL(answer.headers.get("x-middleware-rewrite")!);
+      expect(`${rewrite.pathname}${rewrite.search}`, path).toBe(`/portal${path}?refused=required`);
+      expect(answer.headers.get("content-security-policy"), path).toMatch(/script-src 'self' 'nonce-/);
+    }
+    // Not on the application host, and not for other paths of a company host.
+    expect(proxy(new NextRequest("http://localhost:3000/q/abc.def")).headers.get("x-middleware-rewrite")).toBeNull();
+    expect(proxy(new NextRequest("http://alpha.localhost:3000/q/abc.def/other")).headers.get("x-middleware-rewrite")).toBeNull();
+    expect(proxy(new NextRequest("http://alpha.localhost:3000/q/abc")).headers.get("x-middleware-rewrite")).toBeNull();
+  });
 });

@@ -1,0 +1,35 @@
+{
+  "name": "The area of the company",
+  "kind": "ordinary",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "Do you come to Evanston?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "search_knowledge",
+              "arguments": {
+                "question": "service area Evanston"
+              }
+            }
+          ]
+        },
+        {
+          "text": "Yes, we work in Chicago, Evanston, Oak Park and Skokie."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "search_knowledge"
+    ],
+    "say": [
+      "Evanston"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

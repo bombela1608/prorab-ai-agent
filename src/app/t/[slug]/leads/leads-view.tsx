@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { LeadColumnDocument, type LeadColumnQuery, type LeadFilter } from "@/generated/graphql/staff";
+import { Avatar } from "@/ui/avatar";
 import { Button } from "@/ui/button";
 import { DataTable, type Column } from "@/ui/data-table";
 import { useConnection } from "@/ui/data/client";
@@ -185,9 +186,12 @@ function LeadsList({
       header: t("leads.name"),
       primary: true,
       cell: (lead) => (
-        <Link href={leadHref(slug, lead.id)} className="font-medium underline-offset-2 hover:underline">
-          {leadName(lead)}
-        </Link>
+        <span className="inline-flex items-center gap-2">
+          <Avatar name={leadName(lead)} className="size-7 text-xs" />
+          <Link href={leadHref(slug, lead.id)} className="font-medium underline-offset-2 hover:underline">
+            {leadName(lead)}
+          </Link>
+        </span>
       ),
     },
     { key: "need", header: t("leads.need"), cell: (lead) => lead.need ?? "—" },

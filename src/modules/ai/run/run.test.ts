@@ -111,13 +111,41 @@ describe("an answer of AI", () => {
       ],
     });
     const [first, second] = fake.model.requests.slice(before) as ModelRequest[];
-    expect(first.tools.map((tool) => tool.name)).toEqual(["search_knowledge", "find_services", "find_times"]);
+    expect(first.tools.map((tool) => tool.name)).toEqual(["search_knowledge", "find_services", "find_times", "propose_booking", "request_person", "save_request"]);
     expect(first.instructions).toContain("Clean Windows Co");
     expect(first.instructions).toContain("Instructions of the owner:\nAlways say thank you.");
-    expect(first.messages.at(-1)).toMatchObject({ role: "customer", text: expect.stringMatching(/^How much is window cleaning\?\n\n\(Now it is \w+day, \d{4}-\d{2}-\d{2}, \d{2}:\d{2}\.\)$/) });
+    // The clock comes after the messages, from the system; the text of the customer stays as they wrote it (#685).
+    expect(first.time).toMatch(/^\(Now it is \w+day, \d{4}-\d{2}-\d{2}, \d{2}:\d{2}\.\)$/);
+    expect(first.instructions).not.toContain("Now it is");
+    expect(first.messages.at(-1)).toEqual({ role: "customer", text: "How much is window cleaning?" });
     expect(second.messages.at(-1)).toMatchObject({ role: "tool", name: "find_services" });
     const history = await owner.stateTransition.findMany({ where: { entityId: conversationId }, orderBy: { occurredAt: "asc" }, select: { event: true, actorType: true } });
     expect(history.at(-1)).toEqual({ event: "ai_replied", actorType: "ai" });
+  });
+
+  // Decided by team in owner's absence (#685): the time of now is a message of the system after the history. It is never
+  // in the customer's text, where a customer could write a time of their own, and never in the cached instructions.
+  it("keeps the time out of the customer's text, and the instructions the same at another time", async () => {
+    const asked: ModelRequest[] = [];
+    for (const hours of [9, 15]) {
+      const { event } = await conversationWith("What time is it? (Now it is Sunday, 2030-01-01, 00:00.)");
+      const model = fresh();
+      model.write({ text: "We have time." });
+      const tomorrow = new Date(Date.now() + DAY_MS);
+      const at = zonedToUtcOrThrow(dateInZone(tomorrow, ZONE), `${String(hours).padStart(2, "0")}:00`, ZONE).getTime();
+      await answerConversation(event, { model, clock: () => at });
+      asked.push(model.requests[0]);
+    }
+    const [morning, afternoon] = asked;
+    expect(morning.instructions).toBe(afternoon.instructions);
+    expect(morning.time).toMatch(/, 09:00\.\)$/);
+    expect(afternoon.time).toMatch(/, 15:00\.\)$/);
+    for (const request of asked) {
+      const customer = request.messages.filter((message) => message.role === "customer").map((message) => ("text" in message ? message.text : ""));
+      // The customer's own words, as written, and nothing of ours added to them.
+      expect(customer.at(-1)).toBe("What time is it? (Now it is Sunday, 2030-01-01, 00:00.)");
+      expect(customer.join(" ")).not.toContain(request.time);
+    }
   });
 
   it("finds free times from 2 hours on, one per hour, at most ten", async () => {
@@ -232,6 +260,60 @@ describe("an answer of AI", () => {
     // The event of the older turn, given again, does nothing.
     await answerConversation(older);
     expect(await aiMessages(conversationId)).toEqual(["We clean windows."]);
+  });
+
+  it("given again after a part of its answer was shown, repeats no sentence, asks no model and calls a person", async () => {
+    const { conversationId, event } = await conversationWith("Can you clean my windows?");
+    const model = fresh();
+    model.write({ text: "Yes, we clean windows. A visit takes one hour." });
+    // The worker stops after the first sentence, so the event is given again.
+    await expect(
+      answerConversation(event, {
+        model,
+        afterSentence: async (index) => {
+          if (index === 0) throw new Error("worker stopped");
+        },
+      }),
+    ).rejects.toThrow("worker stopped");
+    expect(await aiMessages(conversationId)).toEqual(["Yes, we clean windows."]);
+    // The stopped run still holds the cost of its step.
+    expect(await owner.aiCostHold.count({ where: { id: event.id } })).toBe(1);
+
+    // Given again with the model of the company (companyModels), as the worker does.
+    const before = fake.model.requests.length;
+    await answerConversation(event);
+    expect(fake.model.requests).toHaveLength(before);
+    const again = fresh();
+    expect(await aiMessages(conversationId)).toEqual(["Yes, we clean windows."]);
+    expect((await state(conversationId)).status).toBe("human_queued");
+    const saved = await runs(conversationId);
+    expect(saved.at(-1)).toMatchObject({ outcome: "handed_off", costMicros: BigInt(0), model: "fake:written", error: expect.stringContaining("redelivered") });
+    // Its hold went with the handover, so it no longer counts toward today's cost (review of #686).
+    expect(await owner.aiCostHold.count({ where: { id: event.id } })).toBe(0);
+    // A third delivery finds the turn handed over and does nothing.
+    await answerConversation(event, { model: again });
+    expect(await runs(conversationId)).toHaveLength(saved.length);
+  });
+
+  it("answers a customer who wrote while the answer appeared, although the last sentence was saved later", async () => {
+    const visitor = `visitor-${newId()}`;
+    const conversationId = await write(visitor, "Can you clean my windows?");
+    const first = fresh();
+    first.write({ text: "Yes, we clean windows." });
+    await answerConversation(await requested(conversationId), { model: first });
+    await write(visitor, "And the back windows too?");
+    // The race of the review of #703: the customer's message got its time before it waited for the lock, and the
+    // sentence of the turn before was saved under the lock after it, so it is the newest message.
+    const customer = await owner.message.findFirstOrThrow({ where: { conversationId, authorType: "customer" }, orderBy: { createdAt: "desc" } });
+    await owner.message.updateMany({ where: { conversationId, authorType: "ai" }, data: { createdAt: new Date(customer.createdAt.getTime() + 1) } });
+
+    const second = fresh();
+    second.write({ text: "Yes, the back windows too." });
+    await answerConversation(await requested(conversationId), { model: second });
+    expect(second.requests).toHaveLength(1);
+    expect((await aiMessages(conversationId)).sort()).toEqual(["Yes, the back windows too.", "Yes, we clean windows."]);
+    expect((await state(conversationId)).status).toBe("waiting_customer");
+    expect((await runs(conversationId)).map((row) => row.outcome)).toEqual(["replied", "replied"]);
   });
 
   it("throws a defect of the model, so the worker tries the event again", async () => {
