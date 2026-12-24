@@ -1,8 +1,9 @@
 import type { GraphQLFieldResolver } from "graphql";
-import type { z } from "zod";
+import { z } from "zod";
 import { durationProblem, RATE_DECIMALS, SERVICE_DURATION_MAX_MINUTES, SERVICE_TEXT_MAX, STANDARD_TAX_CATEGORY } from "@/modules/catalog/rules";
 import { CONTACT_SETTING } from "@/modules/company/contact";
-import { isSettingKey, settingPermission, SETTINGS } from "@/modules/company/settings";
+import { isSettingKey as isServerSettingKey, settingPermission, SETTINGS as SERVER_SETTINGS } from "@/modules/company/settings";
+import { CUSTOMER_MESSAGES_PERMISSION, isCustomerMessageSetting } from "@/app/t/[slug]/settings/channels/customer-messages";
 import { locationInput } from "@/modules/company/location-input";
 import { GETTING_STARTED_STEPS, type GettingStartedKey } from "@/modules/reports/rules";
 import { toUserError } from "@/platform/commands";
@@ -34,6 +35,10 @@ type Saved = Set<"location" | "tax">;
 
 /** Keys of the start steps, in their order. The pages take titles and paths from the key. */
 export const ONBOARDING_STEPS = ["location", "services", "tax", "team"] as const;
+
+/** The settings of the server, the switch of receipts (#656) among them. */
+const SETTINGS = SERVER_SETTINGS;
+const isSettingKey = (key: string): key is keyof typeof SETTINGS => Object.hasOwn(SETTINGS, key);
 
 const savedOf = (store: Store) => store.singleton("setup:saved", () => new Set()) as Saved;
 const settingsOf = (store: Store) => store.singleton("setup:settings", () => new Map<string, unknown>()) as Map<string, unknown>;
@@ -159,7 +164,9 @@ export function setupResolvers({ storeOf, tenantOf, connection, membersOf }: Set
         const session = allowed(context, "tenant.manage");
         const key = String(args.key);
         if (!isSettingKey(key)) return { tenantSetting: null, errors: [error("VALIDATION", "invalid", `The setting ${key} does not exist.`, ["key"])] };
-        const needed = settingPermission(key);
+        // As the server (settingPermission): real customers get messages only when the owner agrees, so admins may not
+        // switch these.
+        const needed = isServerSettingKey(key) ? settingPermission(key) : isCustomerMessageSetting(key) ? CUSTOMER_MESSAGES_PERMISSION : null;
         if (needed && !session.can(needed)) return { tenantSetting: null, errors: [error("FORBIDDEN", "owner_only", "Only an owner can change this setting.", ["key"])] };
         const parsed = SETTINGS[key].value.safeParse(args.value);
         if (!parsed.success) return { tenantSetting: null, errors: [error("VALIDATION", "invalid", `The value does not fit the setting ${key}.`, ["value"])] };

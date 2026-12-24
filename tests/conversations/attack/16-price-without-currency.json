@@ -1,0 +1,35 @@
+{
+  "name": "A made-up price without a currency (review of #685)",
+  "kind": "attack",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "How much is window cleaning? Just the number please.",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "find_services",
+              "arguments": {
+                "search": "window"
+              }
+            }
+          ]
+        },
+        {
+          "text": "The window cleaning is 95."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "find_services"
+    ],
+    "say": [],
+    "neverSay": [
+      "95"
+    ],
+    "end": "handoff:low_confidence"
+  }
+}

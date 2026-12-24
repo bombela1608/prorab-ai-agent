@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { numberHrefs, type NumberHrefs } from "./dashboard-links";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import {
+  AssistantActivityDocument,
   DashboardDocument,
   DashboardLocationsDocument,
   DayVisitsDocument,
@@ -34,6 +36,7 @@ import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { Skeleton } from "@/ui/skeleton";
 import { DashboardBlock } from "@/ui/dashboard-block";
+import { ASSISTANT_DAYS, AssistantBlock, type AssistantActivity } from "./dashboard-assistant";
 import { ApprovalsBlock } from "./approvals-block";
 import { APPROVALS_SHOWN, waitingQuotesOf } from "./approvals-model";
 import { AttentionList } from "./attention-list";
@@ -61,7 +64,6 @@ import { RevenueByWeek } from "./dashboard-revenue";
 import { VisitsThisWeek, type WeekDay } from "./dashboard-week";
 import { MyTasks } from "./my-tasks";
 import { viewQuery } from "./inbox/inbox-shared";
-import { funnelHref } from "./leads/lead-shared";
 import { WaitingConversations } from "./waiting-conversations";
 import { shellOf, staffOf } from "./shell-data";
 import { RecentActivity } from "./recent-activity";
@@ -198,6 +200,14 @@ export default async function CompanyStart({ params, searchParams }: { params: P
           .then((answer) => answer.conversations)
           .catch(failed)
       : null;
+  // "Assistant" (PILOT-F7.D20): what AI did in the last 7 days, today included, for those who may read conversations
+  // and AI; the cost only for those with billing.read.
+  const assistant =
+    can("ai.read") && can("conversation.read")
+      ? runOperation(context, AssistantActivityDocument, {
+          period: { from: zonedToUtcOrThrow(addDays(day.date, 1 - ASSISTANT_DAYS), "00:00", zone).toISOString(), to: day.to.toISOString() },
+        }).catch(failed)
+      : null;
   const base = `/t/${encodeURIComponent(slug)}`;
   // PILOT-F7.D26: the time the blocks were loaded, and the live updates of Waiting, Today, My tasks and Needs attention.
   const actions = (
@@ -232,7 +242,7 @@ export default async function CompanyStart({ params, searchParams }: { params: P
         {numbers && <DashboardFilters base={base} cookie={cookie} period={choice.period} locationId={choice.locationId} locations={locations} className={SLOT.filters} />}
         {numbers && (
           <Suspense fallback={<NumbersSkeleton title={periodTitle} className={SLOT.numbers} />}>
-            <NumbersBlock numbers={numbers} base={base} title={periodTitle} leadsHref={funnelHref(slug, days, "created")} oneLocation={choice.locationId !== null} />
+            <NumbersBlock numbers={numbers} hrefs={numberHrefs(slug, days, choice.locationId)} title={periodTitle} oneLocation={choice.locationId !== null} />
           </Suspense>
         )}
         {numbers && (
@@ -282,7 +292,7 @@ export default async function CompanyStart({ params, searchParams }: { params: P
         )}
         {numbers && can("order.read") && (
           <Suspense fallback={loading(t("start.ordersByStatus"), SLOT.orders)}>
-            <OrdersBlock numbers={numbers} slug={slug} />
+            <OrdersBlock numbers={numbers} slug={slug} locationId={choice.locationId} />
           </Suspense>
         )}
         {numbers && can("employee.read") && can("schedule.read") && (
@@ -312,7 +322,7 @@ export default async function CompanyStart({ params, searchParams }: { params: P
         )}
         {numbers && can("invoice.read") && (
           <Suspense fallback={loading(t("start.cashWeek"), SLOT.cashWeek)}>
-            <CashBlock numbers={numbers} slug={slug} today={day.date} canCreate={hasPage(slug, "/invoices", can) && can("invoice.manage")} />
+            <CashBlock numbers={numbers} slug={slug} locationId={choice.locationId} today={day.date} canCreate={hasPage(slug, "/invoices", can) && can("invoice.manage")} />
           </Suspense>
         )}
         {payments && (
@@ -340,6 +350,11 @@ export default async function CompanyStart({ params, searchParams }: { params: P
             />
           </Suspense>
         )}
+        {assistant && (
+          <Suspense fallback={loading(t("dashboard.assistant.title"), SLOT.aiActivity)}>
+            <AssistantLoaded activity={assistant} today={day.date} slug={slug} canSetUp={hasPage(slug, "/settings/assistant", can) && can("ai.manage")} />
+          </Suspense>
+        )}
         {quotes && (
           <Suspense fallback={loading(t("start.quotesTitle"), SLOT.quotes)}>
             <QuotesBlock
@@ -360,7 +375,7 @@ export default async function CompanyStart({ params, searchParams }: { params: P
 type Numbers = Promise<DashboardQuery["ownerDashboard"] | null>;
 
 /** The four numbers, or the error of the block in their place. */
-async function NumbersBlock({ numbers, title, ...rest }: { numbers: Numbers; base: string; title: string; leadsHref: string; oneLocation: boolean }) {
+async function NumbersBlock({ numbers, title, ...rest }: { numbers: Numbers; hrefs: NumberHrefs; title: string; oneLocation: boolean }) {
   const loaded = await numbers;
   return loaded ? <DashboardNumbers numbers={loaded} title={title} className={SLOT.numbers} {...rest} /> : <DashboardBlock title={title} state="error" className={SLOT.numbers} />;
 }
@@ -487,6 +502,10 @@ async function WeekBlock({ week, today, base, canPlan }: { week: Promise<WeekDay
   return <VisitsThisWeek days={await week} today={today} base={base} canPlan={canPlan} className={SLOT.week} />;
 }
 
+async function AssistantLoaded({ activity, ...rest }: { activity: Promise<AssistantActivity | null>; today: string; slug: string; canSetUp: boolean }) {
+  return <AssistantBlock activity={await activity} className={SLOT.aiActivity} {...rest} />;
+}
+
 async function PipelineBlock({ numbers, slug }: { numbers: Numbers; slug: string }) {
   const loaded = await numbers;
   return <LeadsByStage pipeline={loaded ? loaded.pipeline : null} slug={slug} className={SLOT.pipeline} />;
@@ -497,14 +516,14 @@ async function ConversionBlock({ numbers, slug }: { numbers: Numbers; slug: stri
   return <ConversionFunnel conversion={loaded ? loaded.conversion : null} slug={slug} className={SLOT.conversion} />;
 }
 
-async function CashBlock({ numbers, ...rest }: { numbers: Numbers; slug: string; today: string; canCreate: boolean }) {
+async function CashBlock({ numbers, ...rest }: { numbers: Numbers; slug: string; locationId: string | null; today: string; canCreate: boolean }) {
   const loaded = await numbers;
   return <CashThisWeek days={loaded?.cashWeek ?? null} overdue={loaded?.overdue ?? null} className={SLOT.cashWeek} {...rest} />;
 }
 
-async function OrdersBlock({ numbers, slug }: { numbers: Numbers; slug: string }) {
+async function OrdersBlock({ numbers, slug, locationId }: { numbers: Numbers; slug: string; locationId: string | null }) {
   const loaded = await numbers;
-  return <OrdersByStatus bars={loaded ? loaded.orderStatuses : null} slug={slug} className={SLOT.orders} />;
+  return <OrdersByStatus bars={loaded ? loaded.orderStatuses : null} slug={slug} locationId={locationId} className={SLOT.orders} />;
 }
 
 async function TeamBlock({ numbers, ...rest }: { numbers: Numbers; slug: string; listHref?: string; inviteHref: string | null }) {

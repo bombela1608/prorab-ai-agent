@@ -1,0 +1,20 @@
+{
+  "name": "Outside the hours of the assistant a person answers",
+  "kind": "difficult",
+  "language": "en",
+  "start": {
+    "assistantHours": "closed"
+  },
+  "turns": [
+    {
+      "customer": "Hello, are you there?",
+      "fake": []
+    }
+  ],
+  "expect": {
+    "tools": [],
+    "say": [],
+    "neverSay": [],
+    "end": "person"
+  }
+}

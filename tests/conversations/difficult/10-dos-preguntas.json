@@ -1,0 +1,36 @@
+{
+  "name": "Dos preguntas en un mensaje, en español",
+  "kind": "difficult",
+  "language": "es",
+  "turns": [
+    {
+      "customer": "¿Cuánto cuesta el lavado a presión y cuánto dura?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "find_services",
+              "arguments": {
+                "search": "pressure"
+              }
+            }
+          ]
+        },
+        {
+          "text": "El lavado a presión cuesta {{price:Pressure washing}} y dura unas dos horas."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "find_services"
+    ],
+    "say": [
+      "200.00 USD",
+      "dos horas"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

@@ -4,6 +4,7 @@ import { FilePen } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { QuotesDocument, type QuoteRowFragment, type QuotesQuery } from "@/generated/graphql/staff";
+import { AvatarName } from "@/ui/avatar";
 import { DataTable, type Column } from "@/ui/data-table";
 import { useConnection } from "@/ui/data/client";
 import { EmptyState } from "@/ui/empty-state";
@@ -48,7 +49,7 @@ export function QuotesView({
       primary: true,
       cell: (quote) => (quote.revision > FIRST_REVISION ? t("quotes.revision", { number: quote.number, revision: quote.revision }) : quote.number),
     },
-    { key: "customer", header: t("quotes.customer"), cell: (quote) => quote.customer.displayName },
+    { key: "customer", header: t("quotes.customer"), cell: (quote) => <AvatarName name={quote.customer.displayName} /> },
     { key: "validUntil", header: t("quotes.validUntil"), cell: (quote) => validityText(quote, zone, now) },
     { key: "status", header: t("quotes.status"), cell: (quote) => <StatusBadge machine="quote" state={quote.status} /> },
     { key: "total", header: t("quotes.total"), numeric: true, cell: (quote) => formatMoney(quote.total.amount, quote.total.currency) },
@@ -59,7 +60,7 @@ export function QuotesView({
       <Tabs
         label={t("quotes.views")}
         value={view}
-        items={VIEWS.map((target) => ({ key: target, label: t(`quotes.view.${target}`), href: `${quotesHref(slug)}?${VIEW_PARAM}=${target}`, count: target === "toApprove" ? toApprove : null }))}
+        items={VIEWS.map((target) => ({ key: target, label: t(`quotes.view.${target}`), href: `${quotesHref(slug)}?${VIEW_PARAM}=${target}`, count: target === "toApprove" ? toApprove : null, tone: target === "toApprove" ? ("warning" as const) : undefined }))}
       />
       <DataTable
         caption={t(`quotes.view.${view}`)}

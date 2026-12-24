@@ -5,10 +5,12 @@ import { emailSender } from "@/platform/email";
 import type { FakeEmailSender } from "@/platform/email/fake";
 import { fileStore } from "@/platform/files";
 import type { FakeFileStore } from "@/platform/files/fake";
+import { platformUrl } from "@/platform/hosts";
 import { newId } from "@/platform/ids";
-import { createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
+import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { companyLines, totalRows } from "./pdf";
-import { INVOICE_SEND_REQUESTED, sendInvoice } from "./sending";
+import { CREDIT_NOTE_ISSUED } from "./billing";
+import { INVOICE_SEND_REQUESTED, makeCreditNotePdf, sendInvoice, sendReceipt } from "./sending";
 
 // MVP-B8, the PDF of an invoice and its email. The worker's handler gets the events of this company directly, as the
 // worker would; the file store and the email service are the fakes in memory.
@@ -93,6 +95,11 @@ describe("an issued invoice", () => {
     expect(shown.sentAt).not.toBeNull();
     const download = await (fileStore() as FakeFileStore).fetch(shown.pdf.downloadUrl);
     expect(new Uint8Array(await download.arrayBuffer())).toEqual(pdf.content);
+
+    // Delivered again, as after a worker that stopped before the event was marked done (#571): no second email.
+    handled.clear();
+    expect(await deliver(invoice.id, "invoice.issued")).toBe(1);
+    expect(sentTo(address)).toHaveLength(1);
   });
 
   // Issue #236 (owner's decision of 2026-12-19): the name of the job of the order is in the subject and the text.
@@ -190,6 +197,12 @@ describe("invoiceSend", () => {
     // Without an address it goes to the main email of the customer again.
     expect((await run(SEND, { id: invoice.id })).data!.invoiceSend.errors).toEqual([]);
     await deliver(invoice.id, INVOICE_SEND_REQUESTED);
+    expect(sentTo(address)).toHaveLength(2);
+
+    // The last request delivered again sends nothing more (#571).
+    const requests = await owner.outboxEvent.findMany({ where: { tenantId: company.id, entityId: invoice.id, eventType: INVOICE_SEND_REQUESTED }, orderBy: { createdAt: "asc" } });
+    handled.delete(requests.at(-1)!.id);
+    expect(await deliver(invoice.id, INVOICE_SEND_REQUESTED)).toBe(1);
     expect(sentTo(address)).toHaveLength(2);
   });
 
@@ -290,5 +303,193 @@ describe("the totals of the PDF (#357)", () => {
       ["Total", "$145.00"],
       ["Paid", "$0.00"],
     ]);
+  });
+});
+
+// PILOT-B5 part 2: a credit note gets its PDF once, from the worker, and the invoice page links it.
+describe("a credit note", () => {
+  const CREDIT = `mutation($invoiceId: ID!, $amount: MoneyInput!, $reason: String!) {
+    creditNoteIssue(invoiceId: $invoiceId, amount: $amount, reason: $reason) { creditNote { id number } errors { code reason } } }`;
+  const NOTES = "query($id: ID!) { invoice(id: $id) { creditNotes { id number pdf { name mimeType scanState downloadUrl } } } }";
+  const textOf = async (bytes: Uint8Array) => (await extractText(await getDocumentProxy(new Uint8Array(bytes)), { mergePages: true })).text;
+
+  it("gets its PDF once, with its number, the invoice, the customer, the reason and the money", async () => {
+    const invoice = await issued(await customer(null));
+    const answer = await run(CREDIT, { invoiceId: invoice.id, amount: { amount: "5000", currency: "USD" }, reason: "Scratched door" });
+    expect(answer.data!.creditNoteIssue.errors).toEqual([]);
+    const note = answer.data!.creditNoteIssue.creditNote as { id: string; number: string };
+    const notes = async () => (await run(NOTES, { id: invoice.id })).data!.invoice.creditNotes;
+    expect((await notes())[0].pdf).toBeNull();
+
+    const events = await owner.outboxEvent.findMany({ where: { tenantId: company.id, entityId: note.id, eventType: CREDIT_NOTE_ISSUED } });
+    expect(events).toHaveLength(1);
+    const event = { id: events[0].id, type: CREDIT_NOTE_ISSUED, tenantId: company.id, occurredAt: events[0].createdAt, entity: { type: "credit_note", id: note.id }, data: {} };
+    // Twice at the same time, as two workers would: one file names it.
+    await Promise.all([makeCreditNotePdf(event), makeCreditNotePdf(event)]);
+    await makeCreditNotePdf(event);
+    expect(await owner.fileObject.count({ where: { tenantId: company.id, name: `${note.number}.pdf` } })).toBe(1);
+
+    const [shown] = await notes();
+    expect(shown).toMatchObject({ number: note.number, pdf: { name: `${note.number}.pdf`, mimeType: "application/pdf", scanState: "CLEAN" } });
+    const download = await (fileStore() as FakeFileStore).fetch(shown.pdf.downloadUrl);
+    const text = await textOf(new Uint8Array(await download.arrayBuffer()));
+    for (const part of [`Credit note ${note.number}`, `For invoice: ${invoice.number}`, "Carla Customer", "Scratched door", "Total credited", "$50.00", `Company ${company.slug}`]) expect(text).toContain(part);
+  });
+});
+
+// PILOT-B5 part 2: every received payment gets a receipt R-n with its PDF, emailed once when the customer has an address.
+describe("a received payment", () => {
+  const RECORD = "mutation($input: OfflinePaymentInput!) { paymentRecordOffline(input: $input) { payment { id } errors { code reason } } }";
+  const PAYMENT = "query($id: ID!) { payment(id: $id) { receipt { name mimeType scanState downloadUrl } } }";
+  const textOf = async (bytes: Uint8Array) => (await extractText(await getDocumentProxy(new Uint8Array(bytes)), { mergePages: true })).text;
+
+  async function record(customerId: string, allocations: { invoiceId: string; amount: number }[], amount: number) {
+    const usd = (cents: number) => ({ amount: String(cents), currency: "USD" });
+    const answer = await run(RECORD, { input: { customerId, method: "CHECK", amount: usd(amount), allocations: allocations.map((entry) => ({ invoiceId: entry.invoiceId, amount: usd(entry.amount) })) } });
+    expect(answer.data!.paymentRecordOffline.errors).toEqual([]);
+    return answer.data!.paymentRecordOffline.payment.id as string;
+  }
+
+  /** Gives the event of the received payment to the handler, as the worker does. */
+  async function receive(paymentId: string) {
+    const [event] = await owner.outboxEvent.findMany({ where: { tenantId: company.id, entityId: paymentId, eventType: "payment.recorded_offline" } });
+    await sendReceipt({ id: event.id, type: event.eventType, tenantId: company.id, occurredAt: event.createdAt, entity: { type: "payment", id: paymentId }, data: {} });
+  }
+  const receiptOf = async (paymentId: string) => (await run(PAYMENT, { id: paymentId })).data!.payment.receipt;
+  const SETTING = "mutation($value: JSON!) { tenantSettingSet(key: \"receipts.send\", value: $value) { errors { code reason } } }";
+  const MESSAGES = "mutation($value: JSON!) { tenantSettingSet(key: \"messages.send\", value: $value) { errors { code reason } } }";
+  const messagesToCustomers = async (value: boolean) => expect((await run(MESSAGES, { value })).data!.tenantSettingSet.errors).toEqual([]);
+  // Receipts go out only while messages to customers are on at all (PILOT-B8), so the tests that send them switch both.
+  const emailReceipts = async (value: boolean) => {
+    await messagesToCustomers(true);
+    expect((await run(SETTING, { value })).data!.tenantSettingSet.errors).toEqual([]);
+  };
+
+  // Eugene's rule: no email goes to real customers until he agrees, so a company sends receipts only once switched on.
+  it("by default is given its receipt and PDF, and no email goes to the customer", async () => {
+    const address = `quiet-${Date.now()}@customer.example`;
+    const invoice = await issued(await customer(address));
+    const customerId = (await owner.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).customerId;
+    const paymentId = await record(customerId, [{ invoiceId: invoice.id, amount: 25000 }], 25000);
+    await receive(paymentId);
+    expect(await receiptOf(paymentId)).toMatchObject({ mimeType: "application/pdf" });
+    expect(sentTo(address)).toHaveLength(0);
+    expect(await owner.receipt.findFirstOrThrow({ where: { tenantId: company.id, paymentId } })).toMatchObject({ sentTo: null, sentAt: null });
+  });
+
+  // Review of #667: the owner's switch of all messages to customers stops receipt emails too.
+  it("with receipts switched on but messages to customers off is given its receipt and PDF, and no email goes", async () => {
+    await emailReceipts(true);
+    await messagesToCustomers(false);
+    try {
+      const address = `master-${Date.now()}@customer.example`;
+      const invoice = await issued(await customer(address));
+      const customerId = (await owner.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).customerId;
+      const paymentId = await record(customerId, [{ invoiceId: invoice.id, amount: 3000 }], 3000);
+      await receive(paymentId);
+      expect(await receiptOf(paymentId)).toMatchObject({ mimeType: "application/pdf" });
+      expect(sentTo(address)).toHaveLength(0);
+      expect(await owner.receipt.findFirstOrThrow({ where: { tenantId: company.id, paymentId } })).toMatchObject({ sentTo: null, sentAt: null });
+    } finally {
+      await messagesToCustomers(true);
+    }
+  });
+
+  const numberOf = async (paymentId: string) => (await owner.receipt.findFirstOrThrow({ where: { tenantId: company.id, paymentId } })).number;
+
+  it("gets a receipt with the next number, its PDF, and one email to the customer once the company sends receipts", async () => {
+    await emailReceipts(true);
+    const address = `paid-${Date.now()}@customer.example`;
+    const invoice = await issued(await customer(address));
+    const customerId = (await owner.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).customerId;
+    const paymentId = await record(customerId, [{ invoiceId: invoice.id, amount: 25000 }], 25000);
+    expect(await receiptOf(paymentId)).toBeNull();
+
+    await receive(paymentId);
+    await receive(paymentId);
+    const number = await numberOf(paymentId);
+    expect(number).toMatch(/^R-\d+$/);
+    const sent = sentTo(address);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].subject).toBe(`Receipt for $250.00 from Company ${company.slug}`);
+    expect(sent[0].text).toContain(`thank you for your payment of $250.00`);
+    expect(sent[0].attachments![0]).toMatchObject({ fileName: `${number}.pdf`, contentType: "application/pdf" });
+
+    const receipt = await receiptOf(paymentId);
+    expect(receipt).toMatchObject({ name: `${number}.pdf`, mimeType: "application/pdf", scanState: "CLEAN" });
+    const download = new Uint8Array(await (await (fileStore() as FakeFileStore).fetch(receipt.downloadUrl)).arrayBuffer());
+    expect(download).toEqual(sent[0].attachments![0].content);
+    const text = await textOf(download);
+    for (const part of [`Receipt ${number}`, "Carla Customer", "Check", invoice.number, "Amount paid", "$250.00", `Company ${company.slug}`]) expect(text).toContain(part);
+
+    // The next payment gets the next number.
+    const next = await issued(customerId);
+    const second = await record(customerId, [{ invoiceId: next.id, amount: 1000 }], 1000);
+    await receive(second);
+    expect(Number((await numberOf(second)).slice(2))).toBe(Number(number.slice(2)) + 1);
+  });
+
+  it("without an email of the customer keeps its receipt and sends nothing; a failed email is sent when the service is back", async () => {
+    await emailReceipts(true);
+    const quiet = await customer(null);
+    const paymentId = await record(quiet, [{ invoiceId: (await issued(quiet)).id, amount: 5000 }], 5000);
+    const before = mail().sent.length;
+    await receive(paymentId);
+    expect(mail().sent.length).toBe(before);
+    expect(await receiptOf(paymentId)).toMatchObject({ mimeType: "application/pdf" });
+
+    const address = `later-${Date.now()}@customer.example`;
+    const payer = await customer(address);
+    const owed = await issued(payer);
+    const other = await record(payer, [{ invoiceId: owed.id, amount: 7000 }], 7000);
+    mail().failNext(1);
+    await expect(receive(other)).rejects.toThrow();
+    expect(sentTo(address)).toHaveLength(0);
+    const fileId = async () => (await owner.receipt.findFirstOrThrow({ where: { tenantId: company.id, paymentId: other } })).fileId;
+    const first = await fileId();
+    expect(first).not.toBeNull();
+    await receive(other);
+    expect(sentTo(address)).toHaveLength(1);
+    // The PDF of the first try is the one that was sent, under the same number.
+    expect(await fileId()).toBe(first);
+    expect(await owner.receipt.count({ where: { tenantId: company.id, paymentId: other } })).toBe(1);
+  });
+
+  it("are switched on only by the owner: an admin is refused", async () => {
+    const admin = await createLogin(owner, "Ada Admin");
+    await addMember(owner, company.id, admin, "admin");
+    await emailReceipts(false);
+    const asAdmin = (value: boolean) => staff(company.slug, admin.cookie, SETTING, { value });
+    expect((await asAdmin(true)).data!.tenantSettingSet.errors).toEqual([{ code: "FORBIDDEN", reason: "owner_only" }]);
+    expect((await owner.tenantSetting.findFirstOrThrow({ where: { tenantId: company.id, key: "receipts.send" } })).value).toBe(false);
+    // Other settings stay with tenant.manage.
+    const other = await staff(company.slug, admin.cookie, 'mutation { tenantSettingSet(key: "reminders.visits", value: false) { errors { code } } }');
+    expect(other.data!.tenantSettingSet.errors).toEqual([]);
+  });
+
+  it("is sent again with the same Message-ID when the worker stopped after sending it", async () => {
+    await emailReceipts(true);
+    const address = `again-${Date.now()}@customer.example`;
+    const payer = await customer(address);
+    const paymentId = await record(payer, [{ invoiceId: (await issued(payer)).id, amount: 4000 }], 4000);
+    await receive(paymentId);
+    // The worker stopped after the email went and before it saved that: the event comes again.
+    const receipt = await owner.receipt.findFirstOrThrow({ where: { tenantId: company.id, paymentId } });
+    await owner.receipt.update({ where: { id: receipt.id }, data: { sentAt: null, sentTo: null } });
+    await receive(paymentId);
+    const ids = sentTo(address).map((sent) => sent.messageId);
+    expect(ids).toEqual([`<receipt-${receipt.id}@${company.slug}.${platformUrl().host}>`, `<receipt-${receipt.id}@${company.slug}.${platformUrl().host}>`]);
+  });
+
+  it("taken back before the worker comes to it gets no receipt and no email", async () => {
+    await emailReceipts(true);
+    const address = `back-${Date.now()}@customer.example`;
+    const payer = await customer(address);
+    const paymentId = await record(payer, [{ invoiceId: (await issued(payer)).id, amount: 3000 }], 3000);
+    // The check bounced, and the office took the payment back before the worker ran.
+    await owner.payment.update({ where: { id: paymentId }, data: { status: "failed" } });
+    await receive(paymentId);
+    expect(await owner.receipt.count({ where: { tenantId: company.id, paymentId } })).toBe(0);
+    expect(sentTo(address)).toHaveLength(0);
   });
 });

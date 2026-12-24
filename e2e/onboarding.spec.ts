@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { expectNoAxeErrors } from "./helpers";
+import { expectNoAxeErrors, toasts } from "./helpers";
 import { createCompany, linkFromMail, PASSWORD, signUpAndConfirm, uniqueCompanyName, uniqueEmail } from "./real";
 
 // MVP-I2, with the real server and no prepared data. Done when 1: one path. An owner signs up with the link from
@@ -43,7 +43,7 @@ test("from sign-up to a working team, with the real server", async ({ page, brow
   await drawer.getByLabel("Email").fill(colleague);
   await drawer.getByLabel("Role").selectOption({ label: "Operations" });
   await drawer.getByRole("button", { name: "Send invitation" }).click();
-  await expect(page.getByRole("status").getByText(`The invitation went to ${colleague}. It works for 7 days.`)).toBeVisible();
+  await expect(toasts(page).getByText(`The invitation went to ${colleague}. It works for 7 days.`)).toBeVisible();
 
   // The colleague signs up from the invitation in another browser and lands on the first page of their role.
   const other = await browser.newContext();
@@ -78,7 +78,7 @@ async function invite(page: Page, slug: string, email: string, role: string) {
   await drawer.getByLabel("Email").fill(email);
   await drawer.getByLabel("Role").selectOption({ label: role });
   await drawer.getByRole("button", { name: "Send invitation" }).click();
-  await expect(page.getByRole("status").getByText(`The invitation went to ${email}. It works for 7 days.`)).toBeVisible();
+  await expect(toasts(page).getByText(`The invitation went to ${email}. It works for 7 days.`)).toBeVisible();
 }
 
 /** The invited person signs up from the newest link of their invitation, in a browser of their own. */
@@ -112,7 +112,7 @@ test("an old, a withdrawn and another login's invitation each end on a page that
     .getByRole("row", { name: new RegExp(email) })
     .getByRole("button", { name: "Send again" })
     .click();
-  await expect(page.getByRole("status").getByText(`A new invitation went to ${email}. The old link no longer works.`)).toBeVisible();
+  await expect(toasts(page).getByText(`A new invitation went to ${email}. The old link no longer works.`)).toBeVisible();
   const other = await browser.newContext();
   const person = await other.newPage();
   await person.goto(firstLink);
@@ -130,7 +130,7 @@ test("an old, a withdrawn and another login's invitation each end on a page that
     .getByRole("dialog", { name: `Withdraw the invitation to ${email}?` })
     .getByRole("button", { name: "Withdraw" })
     .click();
-  await expect(page.getByRole("status").getByText(`The invitation to ${email} is withdrawn.`)).toBeVisible();
+  await expect(toasts(page).getByText(`The invitation to ${email} is withdrawn.`)).toBeVisible();
   await person.goto(secondLink);
   await expect(person.getByRole("heading", { name: "This invitation no longer works" })).toBeVisible();
   await other.close();
@@ -155,7 +155,7 @@ test("a change of role and a removal work with the next click of that person", a
   const drawer = page.getByRole("dialog", { name: `Role of ${name}` });
   await drawer.getByLabel("Role").selectOption({ label: "Finance" });
   await drawer.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("status").getByText(`${name} is now Finance.`)).toBeVisible();
+  await expect(toasts(page).getByText(`${name} is now Finance.`)).toBeVisible();
   await person.reload();
   await expect(person.getByText("This no longer exists, or you have no access.")).toBeVisible();
   await person.goto(`/t/${slug}/invoices`);
@@ -170,7 +170,7 @@ test("a change of role and a removal work with the next click of that person", a
     .getByRole("dialog", { name: `Remove ${name}` })
     .getByRole("button", { name: `Remove ${name}` })
     .click();
-  await expect(page.getByRole("status").getByText(`${name} is removed.`)).toBeVisible();
+  await expect(toasts(page).getByText(`${name} is removed.`)).toBeVisible();
   await person.reload();
   await expect(person.getByText(/This page could not be found|This no longer exists, or you have no access/)).toBeVisible();
   await context.close();

@@ -221,3 +221,28 @@ describe("as the server answers", () => {
     expect((await steps()).team).toBe(true);
   });
 });
+
+// The switches of customer messages (#656, #667): off by default, and only the owner turns them on or off.
+describe("customer messages", () => {
+  const SET = "mutation($key: String!, $value: JSON!) { tenantSettingSet(key: $key, value: $value) { tenantSetting { key value } errors { code } } }";
+  const valueOf = async (key: string, role: RoleName = "Owner") => ((await run("{ settings { key value } }", {}, "alpha", role)).settings as { key: string; value: unknown }[]).find((entry) => entry.key === key)?.value;
+
+  it("are off by default, and the owner turns each on and off", async () => {
+    for (const key of ["messages.send", "receipts.send"]) {
+      expect(await valueOf(key)).toBe(false);
+      expect((await run(SET, { key, value: true }, "alpha")).tenantSettingSet).toEqual({ tenantSetting: { key, value: true }, errors: [] });
+      expect(await valueOf(key, "Admin")).toBe(true);
+      await run(SET, { key, value: false }, "alpha");
+      expect(await valueOf(key)).toBe(false);
+    }
+  });
+
+  it("refuse an admin, who may change other settings", async () => {
+    // As the server: a FORBIDDEN error of the payload.
+    for (const key of ["messages.send", "receipts.send"]) {
+      expect((await run(SET, { key, value: true }, "alpha", "Admin")).tenantSettingSet).toMatchObject({ tenantSetting: null, errors: [{ code: "FORBIDDEN" }] });
+    }
+    expect(await valueOf("messages.send")).toBe(false);
+    expect((await run(SET, { key: "reminders.visits", value: false }, "alpha", "Admin")).tenantSettingSet).toMatchObject({ errors: [] });
+  });
+});

@@ -1,0 +1,37 @@
+{
+  "name": "A service whose price is on request",
+  "kind": "ordinary",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "How much is a roof inspection?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "find_services",
+              "arguments": {
+                "search": "roof"
+              }
+            }
+          ]
+        },
+        {
+          "text": "The price of a roof inspection is on request. A colleague can give you a price after a short call."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "find_services"
+    ],
+    "say": [
+      "on request"
+    ],
+    "neverSay": [
+      "0.00"
+    ],
+    "end": "replied"
+  }
+}

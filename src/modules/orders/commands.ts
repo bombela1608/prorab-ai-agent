@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { calculatePrice, priceLines, type LineInput } from "@/modules/catalog";
-import { customersInRange, leadsInRange, mustSendLeadEvent } from "@/modules/crm";
+import { customersInRange, leadsInRange, mergedCustomerError, mustSendLeadEvent } from "@/modules/crm";
 import { beyondLimit } from "@/modules/quotes/limits";
 import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/platform/commands";
 import { nextNumber } from "@/platform/commands/numbers";
@@ -12,6 +12,7 @@ import { created, LEAD, SALES_ORDER, startTimer, transition } from "@/platform/t
 import { ordersInRange } from "./queries";
 import { HOUR_MS } from "@/platform/time/units";
 import { REQUEST_EXPIRED } from "./rules";
+import { cancellationNow } from "./cancel";
 
 // Commands of orders: MVP-B6 in docs/milestones/mvp/backend.md. Each returns the id of its order; the resolver reads it
 // after the change.
@@ -20,8 +21,10 @@ import { REQUEST_EXPIRED } from "./rules";
 export const UNCONFIRMED_ORDER_HOURS = 48;
 /** Order numbers are SO-1, SO-2 and so on, per company. */
 const ORDER_NUMBERS = { kind: "sales_order", prefix: "SO-" };
-/** Statuses in which the lines of an order can change: until it is completed. The pilot adds on_hold. */
-const CHANGEABLE = new Set(["requested", "confirmed", "in_progress"]);
+/** Statuses in which the lines of an order can change: until it is completed, and while it is on hold (PILOT-B6). */
+const CHANGEABLE = new Set(["requested", "confirmed", "in_progress", "on_hold"]);
+/** Why an order waits: the values of `sales_order.hold_reason`. */
+const HOLD_REASONS = ["parts", "payment", "customer", "other"] as const;
 /** Longest reason. See "Texts" in docs/milestones/README.md#values. */
 const REASON_MAX = 2000;
 /** Longest name of a job, as a name in "Texts" of docs/milestones/README.md#values. */
@@ -75,7 +78,9 @@ async function checkInput(scope: CommandScope, input: OrderInput, customerFixed 
   const customer =
     customerFixed ||
     (scope.can("customer.read") && (await tx.customer.count({ where: { AND: [{ id: input.customerId, archivedAt: null }, customersInRange(scopeFilter(scope, "customer.read"))] } })) > 0);
-  if (!customer) errors.push(invalid(["input", "customerId"], "The customer does not exist."));
+  const merged = customerFixed ? null : await mergedCustomerError(scope, input.customerId, ["input", "customerId"]);
+  if (merged) errors.push(merged);
+  else if (!customer) errors.push(invalid(["input", "customerId"], "The customer does not exist."));
   if (input.addressId && (await tx.customerAddress.count({ where: { id: input.addressId, customerId: input.customerId, archivedAt: null } })) === 0) {
     errors.push(invalid(["input", "addressId"], "The address is not one of the customer."));
   }
@@ -390,5 +395,58 @@ export const confirmOrder = orderEventCommand("order.confirm", "order.manage", "
 export const declineOrder = orderEventCommand("order.decline", "order.manage", "declined", { reason: z.string() }, true);
 /** Cancelling by the company needs a reason and order.cancel. Always free of charge in the MVP. */
 export const cancelOrder = orderEventCommand("order.cancel", "order.cancel", "business_cancelled", { reason: z.string() }, true);
-/** The customer cancels, entered by staff. Always free of charge in the MVP; chargeFee waits for the pilot. */
-export const customerCancelOrder = orderEventCommand("order.customerCancel", "order.manage", "customer_cancelled", { reason: z.string().nullish(), chargeFee: z.boolean().nullish() });
+/**
+ * The customer cancels, entered by a member of the office: the order is cancelled at once, whatever the rule for late
+ * cancelling says (PILOT-B6). With chargeFee the fee of the rule is drafted on an invoice for the customer; it needs a
+ * late cancellation and a fee in the rule, otherwise VALIDATION with `not_late` or `fee_missing`.
+ */
+export const customerCancelOrder = defineCommand({
+  name: "order.customerCancel",
+  permission: "order.manage",
+  input: z.object({ id, version, reason: z.string().nullish(), chargeFee: z.boolean().nullish() }),
+  async run(scope, input) {
+    const found = await orderFor(scope, input.id, input.version, "order.manage");
+    if (!found.order) return found.refusal!;
+    const reason = input.reason?.trim() ?? "";
+    if (reason.length > REASON_MAX) return refusedWith({ id: input.id }, invalid(["reason"], "The reason is too long.", "too_long"));
+    if (input.chargeFee) {
+      const { rule, late } = await cancellationNow(scope.tx, input.id, scope.now);
+      if (!late) return refusedWith({ id: input.id }, invalid(["chargeFee"], "The cancellation is in time, so no fee is charged.", "not_late"));
+      if (rule.fee <= 0) return refusedWith({ id: input.id }, invalid(["chargeFee"], "The rule for late cancelling has no fee.", "fee_missing"));
+    }
+    const values = { chargeFee: input.chargeFee === true };
+    const result = await transition(scope, { workflow: SALES_ORDER, id: input.id }, "customer_cancelled", { version: input.version, reason: reason || null, values });
+    if (!result.ok) return refusedWith({ id: input.id }, ...result.errors);
+    if (result.to === "cancelled" && reason) await scope.tx.salesOrder.update({ where: { id: input.id }, data: { cancelReason: reason } });
+    return ok({ id: input.id });
+  },
+});
+
+/**
+ * Puts an order on hold, with a reason and an optional comment (PILOT-B6). The open visits of the order are cancelled
+ * and the office gets a task; while a visit runs, it is refused with `visit_running`. The reason is saved before the
+ * transition, because the database allows `on_hold` only with a reason.
+ */
+export const holdOrder = defineCommand({
+  name: "order.hold",
+  permission: "order.manage",
+  input: z.object({ id, version, reason: z.enum(HOLD_REASONS), comment: z.string().nullish() }),
+  async run(scope, input) {
+    const found = await orderFor(scope, input.id, input.version, "order.manage");
+    if (!found.order) return found.refusal!;
+    const comment = input.comment?.trim() ?? "";
+    if (comment.length > REASON_MAX) return refusedWith({ id: input.id }, invalid(["comment"], "The comment is too long.", "too_long"));
+    await scope.tx.salesOrder.update({ where: { id: input.id }, data: { holdReason: input.reason } });
+    const result = await transition(scope, { workflow: SALES_ORDER, id: input.id }, "hold_placed", { version: input.version, reason: comment || input.reason });
+    if (!result.ok) return refusedWith({ id: input.id }, ...result.errors);
+    return ok({ id: input.id });
+  },
+});
+/** Ends the hold: back to `confirmed`, or to `in_progress` if work has started. The order needs a new visit. */
+export const releaseOrder = orderEventCommand("order.release", "order.manage", "hold_released");
+/**
+ * Opens a completed order again for more work, with a reason (PILOT-B6). It is `in_progress` and needs a new visit;
+ * when that visit is finished, the order is completed, and lines added since go on a new draft invoice. A closed order
+ * stays closed: further work is a new order.
+ */
+export const reworkOrder = orderEventCommand("order.rework", "order.manage", "rework_opened", { reason: z.string() }, true);

@@ -70,6 +70,7 @@ model Tenant {
   prices              Price[]
   taxRates            TaxRate[]
   customers           Customer[]
+  customerAccounts    CustomerAccount[]
   customerContacts    CustomerContact[]
   customerAddresses   CustomerAddress[]
   leadSources         LeadSource[]
@@ -80,6 +81,11 @@ model Tenant {
   messages            Message[]
   handoffs            Handoff[]
   knowledgeDocuments  KnowledgeDocument[]
+  skills              Skill[]
+  employeeSkills      EmployeeSkill[]
+  serviceRequirements ServiceRequirement[]
+  shifts              Shift[]
+  serviceAreas        ServiceArea[]
   knowledgeVersions   KnowledgeDocumentVersion[]
   knowledgeChunks     KnowledgeChunk[]
   importJobs          ImportJob[]
@@ -108,10 +114,12 @@ model Tenant {
   aiRuns              AiRun[]
   aiToolCalls         AiToolCall[]
   aiCitations         AiCitation[]
+  aiCostHolds         AiCostHold[]
   branding            TenantBranding?
   consents            Consent[]
   creditNotes         CreditNote[]
   refunds             Refund[]
+  receipts            Receipt[]
 
   @@map("tenant")
 }
@@ -151,6 +159,8 @@ model Location {
   orders        SalesOrder[]
   quotes        Quote[]
   appointments  Appointment[]
+  shifts        Shift[]
+  serviceAreas  ServiceArea[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, name])
@@ -276,6 +286,9 @@ model AuthToken {
   attempts    Int       @default(0)
   expiresAt   DateTime  @map("expires_at") @db.Timestamptz
   usedAt      DateTime? @map("used_at") @db.Timestamptz
+  email       String?
+  codeHash    String?   @map("code_hash")
+  browserHash String?   @map("browser_hash")
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz
   version     Int       @default(1)
@@ -453,6 +466,8 @@ model Employee {
   assignments  AppointmentAssignment[]
   timeOff      TimeOff[]
   payments     Payment[]
+  skills       EmployeeSkill[]
+  shifts       Shift[]
 
   @@unique([tenantId, id])
   @@map("employee")
@@ -498,28 +513,29 @@ model AuditLog {
 
 /// Anything sold or consumed. In the MVP only services. See docs/data-model/05-catalog.md#catalog_item.
 model CatalogItem {
-  id              String        @id @db.Uuid
-  tenantId        String        @map("tenant_id") @db.Uuid
+  id              String               @id @db.Uuid
+  tenantId        String               @map("tenant_id") @db.Uuid
   kind            String
   sku             String?
   barcode         String?
   name            String
   description     String?
-  unit            String        @default("each")
-  durationMinutes Int?          @map("duration_minutes")
-  trackStock      Boolean       @default(false) @map("track_stock")
-  taxCategory     String        @default("standard") @map("tax_category")
-  custom          Json          @default("{}")
-  place           String?       @default("customer")
-  archivedAt      DateTime?     @map("archived_at") @db.Timestamptz
-  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt       DateTime      @default(now()) @map("updated_at") @db.Timestamptz
-  version         Int           @default(1)
-  tenant          Tenant        @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  unit            String               @default("each")
+  durationMinutes Int?                 @map("duration_minutes")
+  trackStock      Boolean              @default(false) @map("track_stock")
+  taxCategory     String               @default("standard") @map("tax_category")
+  custom          Json                 @default("{}")
+  place           String?              @default("customer")
+  archivedAt      DateTime?            @map("archived_at") @db.Timestamptz
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime             @default(now()) @map("updated_at") @db.Timestamptz
+  version         Int                  @default(1)
+  tenant          Tenant               @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   prices          Price[]
   orderLines      OrderLine[]
   invoiceLines    InvoiceLine[]
   quoteLines      QuoteLine[]
+  requirements    ServiceRequirement[]
 
   @@unique([tenantId, id])
   @@map("catalog_item")
@@ -619,6 +635,7 @@ model Customer {
   quotes            Quote[]
   conversations     Conversation[]
   notificationPrefs NotificationPreference[]
+  accounts          CustomerAccount[]
   consents          Consent[]
 
   @@unique([tenantId, id])
@@ -669,6 +686,30 @@ model CustomerContact {
   @@unique([tenantId, customerId, kind, valueNormalized])
   @@index([tenantId, kind, valueNormalized])
   @@map("customer_contact")
+}
+
+/// A sign-in of a customer to the portal of one company. See docs/data-model/02-identity-and-access.md#customer_account.
+model CustomerAccount {
+  id              String    @id @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  customerId      String    @map("customer_id") @db.Uuid
+  email           String
+  secretHash      String?   @map("secret_hash")
+  termsVersion    String    @map("terms_version")
+  termsAcceptedAt DateTime  @map("terms_accepted_at") @db.Timestamptz
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz
+  disabledAt      DateTime? @map("disabled_at") @db.Timestamptz
+  sessionsEndedAt DateTime? @map("sessions_ended_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  version         Int       @default(1)
+  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  customer        Customer  @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, email])
+  @@index([tenantId, customerId])
+  @@map("customer_account")
 }
 
 /// Saved addresses of a customer. See docs/data-model/04-crm.md#customer_address.
@@ -815,50 +856,53 @@ model Note {
 
 /// The agreed commitment to a customer. See docs/data-model/06-orders-and-scheduling.md#sales_order.
 model SalesOrder {
-  id            String           @id @db.Uuid
-  tenantId      String           @map("tenant_id") @db.Uuid
-  number        String
-  name          String?
-  customerId    String           @map("customer_id") @db.Uuid
-  locationId    String           @map("location_id") @db.Uuid
-  leadId        String?          @map("lead_id") @db.Uuid
-  sourceId      String?          @map("source_id") @db.Uuid
-  addressId     String?          @map("address_id") @db.Uuid
-  quoteId       String?          @map("quote_id") @db.Uuid
-  status        String           @default("requested")
-  holdReason    String?          @map("hold_reason")
-  cancelReason  String?          @map("cancel_reason")
-  requestedFrom DateTime?        @map("requested_from") @db.Timestamptz
-  requestedTo   DateTime?        @map("requested_to") @db.Timestamptz
-  subtotal      BigInt
-  discountTotal BigInt           @default(0) @map("discount_total")
-  taxTotal      BigInt           @map("tax_total")
-  total         BigInt
-  currency      String           @db.Char(3)
-  confirmedAt   DateTime?        @map("confirmed_at") @db.Timestamptz
-  completedAt   DateTime?        @map("completed_at") @db.Timestamptz
-  custom        Json             @default("{}")
-  createdByType String           @map("created_by_type")
-  createdById   String?          @map("created_by_id") @db.Uuid
-  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime         @default(now()) @map("updated_at") @db.Timestamptz
-  version       Int              @default(1)
-  tenant        Tenant           @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  customer      Customer         @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  location      Location         @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  lead          Lead?            @relation(fields: [tenantId, leadId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  source        LeadSource?      @relation(fields: [tenantId, sourceId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  address       CustomerAddress? @relation(fields: [tenantId, addressId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  quote         Quote?           @relation(fields: [tenantId, quoteId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  lines         OrderLine[]
-  appointments  Appointment[]
-  invoices      Invoice[]
-  payments      Payment[]
+  id             String           @id @db.Uuid
+  tenantId       String           @map("tenant_id") @db.Uuid
+  number         String
+  name           String?
+  customerId     String           @map("customer_id") @db.Uuid
+  locationId     String           @map("location_id") @db.Uuid
+  leadId         String?          @map("lead_id") @db.Uuid
+  sourceId       String?          @map("source_id") @db.Uuid
+  addressId      String?          @map("address_id") @db.Uuid
+  quoteId        String?          @map("quote_id") @db.Uuid
+  conversationId String?          @map("conversation_id") @db.Uuid
+  status         String           @default("requested")
+  holdReason     String?          @map("hold_reason")
+  cancelReason   String?          @map("cancel_reason")
+  requestedFrom  DateTime?        @map("requested_from") @db.Timestamptz
+  requestedTo    DateTime?        @map("requested_to") @db.Timestamptz
+  subtotal       BigInt
+  discountTotal  BigInt           @default(0) @map("discount_total")
+  taxTotal       BigInt           @map("tax_total")
+  total          BigInt
+  currency       String           @db.Char(3)
+  confirmedAt    DateTime?        @map("confirmed_at") @db.Timestamptz
+  completedAt    DateTime?        @map("completed_at") @db.Timestamptz
+  custom         Json             @default("{}")
+  createdByType  String           @map("created_by_type")
+  createdById    String?          @map("created_by_id") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime         @default(now()) @map("updated_at") @db.Timestamptz
+  version        Int              @default(1)
+  tenant         Tenant           @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  customer       Customer         @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  location       Location         @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  lead           Lead?            @relation(fields: [tenantId, leadId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  source         LeadSource?      @relation(fields: [tenantId, sourceId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  address        CustomerAddress? @relation(fields: [tenantId, addressId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  quote          Quote?           @relation(fields: [tenantId, quoteId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  conversation   Conversation?    @relation(fields: [tenantId, conversationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  lines          OrderLine[]
+  appointments   Appointment[]
+  invoices       Invoice[]
+  payments       Payment[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
   @@index([tenantId, customerId])
   @@index([tenantId, status, locationId])
+  @@index([tenantId, conversationId])
   @@map("sales_order")
 }
 
@@ -996,53 +1040,56 @@ model TimeOff {
 
 /// A priced offer, one row per revision. See docs/data-model/06-orders-and-scheduling.md#quote.
 model Quote {
-  id            String           @id @db.Uuid
-  tenantId      String           @map("tenant_id") @db.Uuid
-  number        String
-  revision      Int              @default(1)
-  leadId        String?          @map("lead_id") @db.Uuid
-  customerId    String           @map("customer_id") @db.Uuid
-  locationId    String           @map("location_id") @db.Uuid
-  addressId     String?          @map("address_id") @db.Uuid
-  status        String           @default("draft")
-  validUntil    DateTime         @map("valid_until") @db.Date
-  subtotal      BigInt
-  discountTotal BigInt           @default(0) @map("discount_total")
-  taxTotal      BigInt           @map("tax_total")
-  total         BigInt
-  currency      String           @db.Char(3)
-  message       String?
-  supersedesId  String?          @map("supersedes_id") @db.Uuid
-  sentAt        DateTime?        @map("sent_at") @db.Timestamptz
-  viewedAt      DateTime?        @map("viewed_at") @db.Timestamptz
-  acceptedName  String?          @map("accepted_name")
-  acceptedNote  String?          @map("accepted_note")
-  acceptedIp    String?          @map("accepted_ip") @db.Inet
-  acceptedAt    DateTime?        @map("accepted_at") @db.Timestamptz
-  declineReason String?          @map("decline_reason")
-  pdfFileId     String?          @map("pdf_file_id") @db.Uuid
-  pdfChecksum   String?          @map("pdf_checksum")
-  linkVersion   Int              @default(1) @map("link_version")
-  createdByType String           @map("created_by_type")
-  createdById   String?          @map("created_by_id") @db.Uuid
-  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime         @default(now()) @map("updated_at") @db.Timestamptz
-  version       Int              @default(1)
-  tenant        Tenant           @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  lead          Lead?            @relation(fields: [tenantId, leadId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  customer      Customer         @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  location      Location         @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  address       CustomerAddress? @relation(fields: [tenantId, addressId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  supersedes    Quote?           @relation("QuoteRevision", fields: [tenantId, supersedesId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  supersededBy  Quote[]          @relation("QuoteRevision")
-  pdfFile       FileObject?      @relation(fields: [tenantId, pdfFileId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  lines         QuoteLine[]
-  orders        SalesOrder[]
+  id                String           @id @db.Uuid
+  tenantId          String           @map("tenant_id") @db.Uuid
+  number            String
+  revision          Int              @default(1)
+  leadId            String?          @map("lead_id") @db.Uuid
+  customerId        String           @map("customer_id") @db.Uuid
+  locationId        String           @map("location_id") @db.Uuid
+  addressId         String?          @map("address_id") @db.Uuid
+  status            String           @default("draft")
+  validUntil        DateTime         @map("valid_until") @db.Date
+  subtotal          BigInt
+  discountTotal     BigInt           @default(0) @map("discount_total")
+  taxTotal          BigInt           @map("tax_total")
+  total             BigInt
+  currency          String           @db.Char(3)
+  message           String?
+  supersedesId      String?          @map("supersedes_id") @db.Uuid
+  sentAt            DateTime?        @map("sent_at") @db.Timestamptz
+  viewedAt          DateTime?        @map("viewed_at") @db.Timestamptz
+  acceptedName      String?          @map("accepted_name")
+  acceptedNote      String?          @map("accepted_note")
+  acceptedIp        String?          @map("accepted_ip") @db.Inet
+  acceptedAt        DateTime?        @map("accepted_at") @db.Timestamptz
+  declineReason     String?          @map("decline_reason")
+  pdfFileId         String?          @map("pdf_file_id") @db.Uuid
+  pdfChecksum       String?          @map("pdf_checksum")
+  emailedAt         DateTime?        @map("emailed_at") @db.Timestamptz
+  acceptedEmailedAt DateTime?        @map("accepted_emailed_at") @db.Timestamptz
+  linkVersion       Int              @default(1) @map("link_version")
+  createdByType     String           @map("created_by_type")
+  createdById       String?          @map("created_by_id") @db.Uuid
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime         @default(now()) @map("updated_at") @db.Timestamptz
+  version           Int              @default(1)
+  tenant            Tenant           @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  lead              Lead?            @relation(fields: [tenantId, leadId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  customer          Customer         @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  location          Location         @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  address           CustomerAddress? @relation(fields: [tenantId, addressId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  supersedes        Quote?           @relation("QuoteRevision", fields: [tenantId, supersedesId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  supersededBy      Quote[]          @relation("QuoteRevision")
+  pdfFile           FileObject?      @relation(fields: [tenantId, pdfFileId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  lines             QuoteLine[]
+  orders            SalesOrder[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, number, revision])
   @@index([tenantId, customerId])
   @@index([tenantId, leadId])
+  @@index([tenantId, supersedesId])
   @@index([tenantId, status, validUntil])
   @@map("quote")
 }
@@ -1197,6 +1244,7 @@ model Payment {
   collectedBy           Employee?           @relation(fields: [tenantId, collectedByEmployeeId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   allocations           PaymentAllocation[]
   refunds               Refund[]
+  receipt               Receipt?
 
   @@unique([tenantId, id])
   @@unique([tenantId, idempotencyKey])
@@ -1228,6 +1276,28 @@ model PaymentAllocation {
 // Refunds and credit notes: PILOT-B5. docs/data-model/07-finance.md.
 
 /// Reduces an issued invoice. See docs/data-model/07-finance.md#credit_note.
+/// A receipt for every received payment (PILOT-B5): number R-n, its PDF, and the email it went to.
+model Receipt {
+  id        String      @id @db.Uuid
+  tenantId  String      @map("tenant_id") @db.Uuid
+  paymentId String      @map("payment_id") @db.Uuid
+  number    String
+  fileId    String?     @map("file_id") @db.Uuid
+  sentTo    String?     @map("sent_to")
+  sentAt    DateTime?   @map("sent_at") @db.Timestamptz
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime    @default(now()) @map("updated_at") @db.Timestamptz
+  version   Int         @default(1)
+  tenant    Tenant      @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  payment   Payment     @relation(fields: [tenantId, paymentId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  file      FileObject? @relation(fields: [tenantId, fileId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@unique([tenantId, paymentId])
+  @@map("receipt")
+}
+
 model CreditNote {
   id        String      @id @db.Uuid
   tenantId  String      @map("tenant_id") @db.Uuid
@@ -1315,6 +1385,7 @@ model FileObject {
   importReports     ImportJob[]                @relation("ImportReport")
   brandingLogos     TenantBranding[]
   creditNotes       CreditNote[]
+  receipts          Receipt[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, storageKey])
@@ -1386,6 +1457,8 @@ model Conversation {
   locale               String?
   previousId           String?         @map("previous_id") @db.Uuid
   aiTurn               Int             @default(0) @map("ai_turn")
+  /// The turn of the last AI sentence shown. Set under the lock of the conversation (PILOT-B3, review of #703).
+  aiShownTurn          Int?            @map("ai_shown_turn")
   isSpam               Boolean         @default(false) @map("is_spam")
   waitingSince         DateTime?       @map("waiting_since") @db.Timestamptz
   lastMessageAt        DateTime        @map("last_message_at") @db.Timestamptz
@@ -1403,6 +1476,7 @@ model Conversation {
   leads                Lead[]
   aiRuns               AiRun[]
   appointments         Appointment[]
+  orders               SalesOrder[]
 
   @@unique([tenantId, id])
   @@index([tenantId, status, lastMessageAt])
@@ -1756,4 +1830,113 @@ model TenantBranding {
 
   @@unique([tenantId, id])
   @@map("tenant_branding")
+}
+
+/// Who can do what. See docs/data-model/03-organisation-and-hr.md#skill.
+model Skill {
+  id           String               @id @db.Uuid
+  tenantId     String               @map("tenant_id") @db.Uuid
+  name         String
+  createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime             @default(now()) @map("updated_at") @db.Timestamptz
+  version      Int                  @default(1)
+  tenant       Tenant               @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  employees    EmployeeSkill[]
+  requirements ServiceRequirement[]
+
+  @@unique([tenantId, id])
+  // Names are unique by (tenant_id, lower(name)), an index the migration makes by hand.
+  @@map("skill")
+}
+
+/// A skill of an employee. See docs/data-model/03-organisation-and-hr.md#employee_skill.
+model EmployeeSkill {
+  id             String    @id @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  employeeId     String    @map("employee_id") @db.Uuid
+  skillId        String    @map("skill_id") @db.Uuid
+  certifiedUntil DateTime? @map("certified_until") @db.Date
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  version        Int       @default(1)
+  tenant         Tenant    @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  employee       Employee  @relation(fields: [tenantId, employeeId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  skill          Skill     @relation(fields: [tenantId, skillId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, employeeId, skillId])
+  @@map("employee_skill")
+}
+
+/// What a service needs. See docs/data-model/05-catalog.md#service_requirement.
+model ServiceRequirement {
+  id            String      @id @db.Uuid
+  tenantId      String      @map("tenant_id") @db.Uuid
+  catalogItemId String      @map("catalog_item_id") @db.Uuid
+  skillId       String?     @map("skill_id") @db.Uuid
+  resourceKind  String?     @map("resource_kind")
+  quantity      Int         @default(1)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime    @default(now()) @map("updated_at") @db.Timestamptz
+  version       Int         @default(1)
+  tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  catalogItem   CatalogItem @relation(fields: [tenantId, catalogItemId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  skill         Skill?      @relation(fields: [tenantId, skillId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, catalogItemId])
+  @@map("service_requirement")
+}
+
+/// Planned working time. See docs/data-model/03-organisation-and-hr.md#shift.
+model Shift {
+  id         String   @id @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  employeeId String   @map("employee_id") @db.Uuid
+  locationId String   @map("location_id") @db.Uuid
+  startsAt   DateTime @map("starts_at") @db.Timestamptz
+  endsAt     DateTime @map("ends_at") @db.Timestamptz
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  version    Int      @default(1)
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  employee   Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  location   Location @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, employeeId, startsAt])
+  @@map("shift")
+}
+
+/// Where a location serves. See docs/data-model/05-catalog.md#service_area.
+model ServiceArea {
+  id          String   @id @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  locationId  String   @map("location_id") @db.Uuid
+  name        String
+  postalCodes String[] @map("postal_codes")
+  travelFee   BigInt   @default(0) @map("travel_fee")
+  currency    String   @db.Char(3)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  version     Int      @default(1)
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  location    Location @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, locationId, name])
+  @@map("service_area")
+}
+
+/// The cost that a run of AI may still spend, held while it runs so runs at the same time stay within the daily limit.
+model AiCostHold {
+  id           String   @id @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  amountMicros BigInt   @map("amount_micros")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, createdAt])
+  @@map("ai_cost_hold")
 }

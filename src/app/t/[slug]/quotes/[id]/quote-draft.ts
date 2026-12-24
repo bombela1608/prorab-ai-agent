@@ -9,6 +9,8 @@ const QUANTITY = /^\d+(\.\d{1,4})?$/;
 
 interface SavedQuote {
   customer: { id: string };
+  /** The lead the quote started from; every save keeps it, since a save without it unlinks the lead. */
+  lead?: { id: string } | null;
   location: { id: string };
   address?: { id: string } | null;
   validUntil: string;
@@ -57,6 +59,7 @@ export function inputOf(quote: SavedQuote, draft: QuoteDraft, currency: string):
   if (lines.some((line) => line === null)) return null;
   return {
     customerId: quote.customer.id,
+    leadId: quote.lead?.id ?? null,
     locationId: quote.location.id,
     addressId: quote.address?.id ?? null,
     validUntil: draft.validUntil,

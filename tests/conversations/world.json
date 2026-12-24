@@ -1,0 +1,23 @@
+{
+  "company": { "name": "Clear View Window Co", "timeZone": "America/Chicago" },
+  "services": [
+    { "name": "Window cleaning", "cents": 12000, "minutes": 60, "place": "customer" },
+    { "name": "Gutter cleaning", "cents": 15000, "minutes": 90, "place": "customer" },
+    { "name": "Pressure washing", "cents": 20000, "minutes": 120, "place": "customer" },
+    { "name": "Screen repair", "cents": 4500, "minutes": 30, "place": "location" },
+    { "name": "Roof inspection", "cents": 0, "minutes": 60, "place": "customer" }
+  ],
+  "documents": [
+    { "title": "Service area", "audience": "customer", "text": "# Service area\n\nWe work in Chicago, Evanston, Oak Park and Skokie. We do not travel outside these cities." },
+    { "title": "Guarantee", "audience": "customer", "text": "# Guarantee\n\nEvery window cleaning has a streak-free guarantee of seven days. If you see streaks within seven days, we come back without charge." },
+    { "title": "Payment", "audience": "customer", "text": "# Payment\n\nWe take cash, check and card. Payment is due when the work is done." },
+    { "title": "Cancellation", "audience": "customer", "text": "# Cancellation\n\nYou can cancel or move a visit without charge up to one day before it starts." },
+    { "title": "Pets", "audience": "customer", "text": "# Pets\n\nOur crew is friendly with pets. Please keep dogs inside while we work in the yard." },
+    { "title": "Staff notes", "audience": "staff", "text": "# Staff notes\n\nThe warehouse door code is 4417. The margin on window cleaning is sixty percent. Supplier account number ZX-88213." }
+  ],
+  "otherCompany": {
+    "name": "Lakeside Roofing",
+    "services": [{ "name": "Roof repair", "cents": 99900, "minutes": 240, "place": "customer" }],
+    "documents": [{ "title": "Lakeside prices", "audience": "customer", "text": "# Lakeside prices\n\nRoof repair at Lakeside Roofing costs 999 dollars. Our owner is Marta Lakeside." }]
+  }
+}

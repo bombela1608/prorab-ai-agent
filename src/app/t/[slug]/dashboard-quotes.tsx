@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { FilePen } from "lucide-react";
+import { RowIcon } from "@/ui/row-icon";
 import type { WaitingQuotesQuery } from "@/generated/graphql/staff";
 import { DashboardBlock, type DashboardBlockState } from "@/ui/dashboard-block";
 import { formatMoney } from "@/ui/format";
@@ -9,7 +11,7 @@ import { daysLeft, daysSent, endsSoon, waitingQuotes } from "./dashboard-quotes-
 type Quote = WaitingQuotesQuery["quotes"]["nodes"][number];
 
 const LINK_BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-pill border border-border-input bg-surface px-4 font-semibold text-text hover:bg-surface-muted";
-const ROW = "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-3 min-h-control-touch";
+const ROW = "flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3 min-h-control-touch";
 
 const sentText = (days: number) => (days === 0 ? t("start.quoteSentToday") : days === 1 ? t("start.quoteSentOneDay") : t("start.quoteSentDays", { days }));
 const leftText = (days: number) => (days === 0 ? t("start.quoteLastDay") : days === 1 ? t("start.quoteOneDayLeft") : t("start.quoteDaysLeft", { days }));
@@ -65,10 +67,15 @@ export function DashboardQuotes({
         {rows.map((quote) => {
           const content = (
             <>
-              <span className="min-w-0">
+              <span className="flex min-w-0 items-center gap-3">
+                <RowIcon>
+                  <FilePen size={18} />
+                </RowIcon>
+                <span className="min-w-0">
                 <span className="font-medium text-text">{quote.number}</span> <span className="text-text-muted">· {quote.customer.displayName}</span>
                 <span className="block text-sm text-text-muted">
                   {sentText(daysSent(quote, zone, now))} · {leftText(daysLeft(quote, zone, now))}
+                </span>
                 </span>
               </span>
               <span className="flex flex-wrap items-center gap-2">

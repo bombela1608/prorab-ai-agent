@@ -27,12 +27,19 @@ describe("the draft of a quote", () => {
     const draft = draftOf(quote);
     expect(inputOf(quote, { ...draft, lines: draft.lines.slice(0, 1) }, "USD")).toEqual({
       customerId: "c1",
+      leadId: null,
       locationId: "l1",
       addressId: null,
       validUntil: "2027-01-19",
       message: "Thanks for asking",
       lines: [{ catalogItemId: "s1", quantity: "2", unitPrice: { amount: "14000", currency: "USD" }, discount: { amount: "500", currency: "USD" } }],
     });
+  });
+
+  it("keeps the lead the quote started from in every save, since a save without it unlinks the lead", () => {
+    const fromLead = { ...quote, lead: { id: "lead-1" } };
+    const draft = draftOf(fromLead);
+    expect(inputOf(fromLead, { ...draft, lines: draft.lines.slice(0, 1) }, "USD")).toMatchObject({ customerId: "c1", leadId: "lead-1" });
   });
 
   it("does not save while a line is not complete or a number cannot be read", () => {

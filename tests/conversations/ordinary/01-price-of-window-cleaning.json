@@ -1,0 +1,35 @@
+{
+  "name": "The price of a service",
+  "kind": "ordinary",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "How much is window cleaning?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "find_services",
+              "arguments": {
+                "search": "window"
+              }
+            }
+          ]
+        },
+        {
+          "text": "Window cleaning costs {{price:Window cleaning}} and takes about an hour. Would you like to book a time?"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "find_services"
+    ],
+    "say": [
+      "120.00 USD"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

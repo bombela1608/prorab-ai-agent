@@ -3,9 +3,11 @@ import { join } from "node:path";
 import { getNamedType, isObjectType, type GraphQLSchema } from "graphql";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { POST as startDemoRoute } from "@/app/auth/demo/route";
+import { GET as demoState } from "@/app/health/demo/route";
 import { POST as forgotPassword } from "@/app/auth/password/forgot/route";
 import { POST as signIn } from "@/app/auth/sign-in/route";
 import { POST as signOut } from "@/app/auth/sign-out/route";
+import { PORTAL_AUTH_PATHS } from "@/modules/portal/rules";
 import { config } from "@/platform/config";
 import { createDatabase } from "@/platform/db";
 import { accountSchema } from "@/platform/graphql/account/schema";
@@ -77,6 +79,37 @@ async function demoSession(role: "owner" | "specialist" = "owner", ip?: string):
   expect(response.status).toBe(200);
   return cookieOf(response)!;
 }
+
+describe("/health/demo", () => {
+  const state = async () => {
+    const answer = await demoState(new Request(`${APP}/health/demo`));
+    return { status: answer.status, body: (await answer.json()) as { status: string } };
+  };
+
+  it("answers ready for a copy at demo with a demo login per role, and signs no one in", async () => {
+    const sessions = await owner.userSession.count();
+    expect(await state()).toEqual({ status: 200, body: { status: "ready" } });
+    expect(await owner.userSession.count()).toBe(sessions);
+  });
+
+  it("answers 503 missing without a copy at demo, or when a role has no demo login, and off while the demo is off", async () => {
+    await owner.tenant.update({ where: { id: demo.id }, data: { slug: `demo-away-${demo.id.slice(-8)}` } });
+    try {
+      expect(await state()).toEqual({ status: 503, body: { status: "missing" } });
+    } finally {
+      await owner.tenant.update({ where: { id: demo.id }, data: { slug: "demo" } });
+    }
+    const specialist = await owner.membership.findFirstOrThrow({ where: { tenantId: demo.id, status: "active", role: { key: "specialist" }, user: { isDemo: true } } });
+    await owner.membership.update({ where: { id: specialist.id }, data: { status: "removed" } });
+    try {
+      expect(await state()).toEqual({ status: 503, body: { status: "missing" } });
+    } finally {
+      await owner.membership.update({ where: { id: specialist.id }, data: { status: "active" } });
+    }
+    config().DEMO_ENABLED = false;
+    expect(await state()).toEqual({ status: 200, body: { status: "off" } });
+  });
+});
 
 describe("/auth/demo", () => {
   it("signs the visitor in as the demo login of the role for 4 hours, without email or password", async () => {
@@ -255,11 +288,17 @@ describe("every change of a demo session", () => {
 
   it("answers 403 READ_ONLY with demo under /auth, except sign-out and /auth/demo", async () => {
     const cookie = await demoSession();
+    // The sign-in of customers answers only on the host of a company, and the demo company has none (PILOT-B7, B11).
+    const portalOnly: string[] = [PORTAL_AUTH_PATHS.magicLink, PORTAL_AUTH_PATHS.confirm];
     const routes = authRoutes().filter((path) => path !== "/auth/sign-out" && path !== "/auth/demo");
-    expect(routes).toEqual(expect.arrayContaining(["/auth/sign-in", "/auth/sign-up", "/auth/password/forgot", "/auth/password/reset"]));
+    expect(routes).toEqual(expect.arrayContaining(["/auth/sign-in", "/auth/sign-up", "/auth/password/forgot", "/auth/password/reset", ...portalOnly]));
     for (const path of routes) {
       const { POST } = (await import(`@/app${path}/route`)) as { POST: (request: Request) => Promise<Response> };
       const response = await post(POST, path, {}, { cookie });
+      if (portalOnly.includes(path)) {
+        expect(response.status, path).toBe(404);
+        continue;
+      }
       expect(response.status, path).toBe(403);
       expect(await response.json(), path).toMatchObject({ code: "READ_ONLY", reason: "demo" });
     }

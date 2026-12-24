@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ConfigError, EXAMPLE_LINK_SECRET, EXAMPLE_WIDGET_SECRET, fileStoreOrigin, loadConfig, LOOPBACK_HOSTS } from "./index";
+import { ConfigError, EXAMPLE_LINK_SECRET, EXAMPLE_WIDGET_SECRET, fileStoreOrigin, loadConfig, LOOPBACK_HOSTS, settingWarnings } from "./index";
 
 const example = Object.fromEntries(
   readFileSync(".env.example", "utf8")
@@ -42,6 +42,7 @@ describe("loadConfig", () => {
   it("asks for the settings that the chosen adapter needs", () => {
     const error = errorOf({ ...example, FILES_BUCKET: undefined, SMTP_HOST: undefined });
     expect(error.settings.sort()).toEqual(["FILES_BUCKET", "SMTP_HOST"]);
+    expect(errorOf({ ...example, GEOCODER_ADAPTER: "amazon-location" }).settings).toEqual(["GEOCODER_REGION"]);
   });
 
   it("trusts one proxy unless told otherwise, and refuses a number that is not whole", () => {
@@ -49,6 +50,31 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...example, TRUSTED_PROXIES: "2" }).TRUSTED_PROXIES).toBe(2);
     expect(errorOf({ ...example, TRUSTED_PROXIES: "-1" }).settings).toEqual(["TRUSTED_PROXIES"]);
     expect(errorOf({ ...example, TRUSTED_PROXIES: "many" }).settings).toEqual(["TRUSTED_PROXIES"]);
+  });
+
+  describe("the fake language model, which must never answer real visitors (PILOT-I1)", () => {
+    const fake = { ...example, AI_MODEL: "fake:written", AI_FAKE_ANSWERS_FILE: "/tmp/answers.json" };
+
+    it("runs on this computer, as the e2e worker does without NODE_ENV=production", () => {
+      expect(loadConfig({ ...fake, NODE_ENV: undefined }, "worker").AI_MODEL).toBe("fake:written");
+    });
+
+    it("refuses an APP_URL online even when NODE_ENV is not production", () => {
+      const error = errorOf({ ...fake, NODE_ENV: undefined, APP_URL: "https://app.prorabagent.com" });
+      expect(error.settings).toEqual(["AI_MODEL"]);
+      expect(error.message).toContain("AI_MODEL must not be fake unless APP_URL is on this computer");
+    });
+
+    it("refuses the image even when NODE_ENV is not production and APP_URL is on this computer", () => {
+      const error = errorOf({ ...fake, NODE_ENV: undefined, APP_VERSION: "abc123" });
+      expect(error.settings).toEqual(["AI_MODEL"]);
+      expect(error.message).toContain("AI_MODEL must not be fake in a built image");
+    });
+
+    it("refuses a fake fallback in the same way", () => {
+      const error = errorOf({ ...example, NODE_ENV: undefined, APP_URL: "https://app.prorabagent.com", AI_MODEL: "openrouter:org/model-2026-01-01", AI_FALLBACK_MODEL: "fake:written" });
+      expect(error.settings).toEqual(["AI_FALLBACK_MODEL"]);
+    });
   });
 
   describe("in production", () => {
@@ -59,7 +85,7 @@ describe("loadConfig", () => {
     });
 
     it("refuses every fake adapter", () => {
-      const fakes = { FILES_ADAPTER: "fake", EMAIL_ADAPTER: "fake", EVENTS_ADAPTER: "fake", LIVE_ADAPTER: "fake", ERRORS_ADAPTER: "fake" };
+      const fakes = { FILES_ADAPTER: "fake", EMAIL_ADAPTER: "fake", EVENTS_ADAPTER: "fake", LIVE_ADAPTER: "fake", ERRORS_ADAPTER: "fake", GEOCODER_ADAPTER: "fake" };
       const error = errorOf({ ...production, ...fakes });
       expect(error.settings.sort()).toEqual(Object.keys(fakes).sort());
       expect(error.message).toContain("FILES_ADAPTER must not be fake in production");
@@ -69,6 +95,13 @@ describe("loadConfig", () => {
       const error = errorOf({ ...production, AI_MODEL: "fake:written", AI_FALLBACK_MODEL: "openrouter:org/model-latest" });
       expect(error.settings.sort()).toEqual(["AI_FALLBACK_MODEL", "AI_MODEL"]);
       expect(error.message).toContain("AI_MODEL must not be fake in production");
+    });
+
+    it("refuses a file of fake answers without a fake language model (PILOT-I1)", () => {
+      expect(loadConfig({ ...example, AI_MODEL: "fake:written", AI_FAKE_ANSWERS_FILE: "/tmp/answers.json" }).AI_FAKE_ANSWERS_FILE).toBe("/tmp/answers.json");
+      const error = errorOf({ ...production, AI_MODEL: "openrouter:org/model-2026-01-01", AI_FAKE_ANSWERS_FILE: "/tmp/answers.json" });
+      expect(error.settings).toEqual(["AI_FAKE_ANSWERS_FILE"]);
+      expect(error.message).toContain("AI_FAKE_ANSWERS_FILE is needed only with a fake AI_MODEL");
     });
 
     it("refuses an http APP_URL", () => {
@@ -86,11 +119,28 @@ describe("loadConfig", () => {
     // only belong on this computer or in the release task. The production build of the end-to-end tests keeps them.
     describe("in the built image (#177)", () => {
       const KEY = `prod-1:${"k".repeat(43)}`;
-      const image = { ...production, APP_VERSION: "abc123", WIDGET_TOKEN_KEYS: KEY, LINK_SIGNING_KEYS: KEY, PURGE_DATABASE_URL: undefined };
+      const image = {
+        ...production,
+        APP_VERSION: "abc123",
+        WIDGET_TOKEN_KEYS: KEY,
+        LINK_SIGNING_KEYS: KEY,
+        PURGE_DATABASE_URL: undefined,
+        GEOCODER_ADAPTER: "amazon-location",
+        GEOCODER_REGION: "us-east-1",
+      };
 
       it("accepts its own widget key, no purge login and a public APP_URL", () => {
         expect(loadConfig(image, "app")).toMatchObject({ APP_VERSION: "abc123" });
         expect(loadConfig(image, "worker")).toMatchObject({ APP_VERSION: "abc123" });
+      });
+
+      // #567: without a trusted proxy no request has an address, and every limit per IP shares one counter.
+      it("starts with TRUSTED_PROXIES=0, and warns that limits per IP then count all requests together", () => {
+        expect(settingWarnings(loadConfig(image, "app"))).toEqual([]);
+        const warnings = settingWarnings(loadConfig({ ...image, TRUSTED_PROXIES: "0" }, "app"));
+        expect(warnings).toEqual([expect.stringContaining("TRUSTED_PROXIES is 0")]);
+        // The production build on this computer, as in the end-to-end tests, gets no warning.
+        expect(settingWarnings(loadConfig({ ...production, TRUSTED_PROXIES: "0" }))).toEqual([]);
       });
 
       it("refuses the widget key of .env.example, which anyone can read", () => {
@@ -121,6 +171,14 @@ describe("loadConfig", () => {
         const error = errorOf({ ...image, AI_MODEL: "openrouter:org/model-v1" });
         expect(error.settings).toEqual(["AI_MODEL"]);
         expect(error.message).toContain("AI_MODEL must be on approvedModels");
+      });
+
+      it("refuses made-up positions of addresses (PILOT-B6)", () => {
+        expect(example.GEOCODER_ADAPTER).toBe("simulated");
+        const error = errorOf({ ...image, GEOCODER_ADAPTER: "simulated" });
+        expect(error.settings).toEqual(["GEOCODER_ADAPTER"]);
+        expect(error.message).toContain("GEOCODER_ADAPTER must not be simulated online");
+        expect(loadConfig({ ...image, GEOCODER_ADAPTER: undefined, GEOCODER_REGION: undefined }, "worker").GEOCODER_ADAPTER).toBeUndefined();
       });
 
       it("refuses an APP_URL on this computer", () => {
