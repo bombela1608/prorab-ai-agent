@@ -84,8 +84,8 @@ async function session(company: Company, extra: Record<string, unknown> = {}, ip
   return { status: answer.status, body: (await answer.json()) as Body, retryAfter: answer.headers.get("retry-after") };
 }
 
-async function tokenOf(company: Company) {
-  const started = await session(company);
+async function tokenOf(company: Company, now = new Date()) {
+  const started = await session(company, {}, anIp(), now);
   expect(started.status).toBe(201);
   return started.body.session_token as string;
 }
@@ -119,6 +119,14 @@ const MINUTE_LEFT_MS = 10_000;
  * Waits for the next minute when little of this one is left. Limits per minute count in windows of a clock minute, and
  * requests that straddle its turn split into two windows: the eleventh message passed once on CI.
  */
+/**
+ * The middle of the hour of now. A test that fills an hourly limit with alreadyCounted and then asks the limiter runs
+ * all of it at this time: on the clock of the run, the hour could end between the two (#619, a run at 17:59:55 UTC).
+ */
+function midHour(): Date {
+  return new Date(windowStart(new Date(), HOUR_MS).getTime() + HOUR_MS / 2);
+}
+
 async function insideOneMinute() {
   const left = MINUTE_MS - (Date.now() % MINUTE_MS);
   if (left < MINUTE_LEFT_MS) await new Promise((resolve) => setTimeout(resolve, left + 100));
@@ -332,19 +340,20 @@ const PROOF_TEST_MS = 120_000;
 describe("limits of sessions", () => {
   it("needs a proof of work above 10 sessions of one IP, and refuses above 30", async () => {
     const ip = anIp();
-    for (let index = 0; index < PROOF_ABOVE_IP_HOUR; index++) expect((await session(alpha, {}, ip)).status).toBe(201);
-    const asked = await session(alpha, {}, ip);
+    const at = midHour();
+    for (let index = 0; index < PROOF_ABOVE_IP_HOUR; index++) expect((await session(alpha, {}, ip, at)).status).toBe(201);
+    const asked = await session(alpha, {}, ip, at);
     expect(asked.body).toMatchObject({ status: 429, reason: "proof_needed", challenge: { bits: expect.any(Number) } });
     const { challenge, bits } = asked.body.challenge as { challenge: string; bits: number };
     const nonce = solveProof(challenge, bits);
     // A nonce that does not solve it: nearly every one, so the first such of a few tries.
-    const wrong = ["a", "b", "c", "d"].find((candidate) => !solvedProofEnds(challenge, candidate, new Date()))!;
-    expect((await session(alpha, { proof: { challenge, nonce: wrong } }, ip)).body.reason).toBe("proof_needed");
-    expect((await session(alpha, { proof: { challenge, nonce } }, ip)).status).toBe(201);
-    expect((await session(alpha, { proof: { challenge, nonce } }, ip)).body.reason).toBe("proof_needed");
+    const wrong = ["a", "b", "c", "d"].find((candidate) => !solvedProofEnds(challenge, candidate, at))!;
+    expect((await session(alpha, { proof: { challenge, nonce: wrong } }, ip, at)).body.reason).toBe("proof_needed");
+    expect((await session(alpha, { proof: { challenge, nonce } }, ip, at)).status).toBe(201);
+    expect((await session(alpha, { proof: { challenge, nonce } }, ip, at)).body.reason).toBe("proof_needed");
 
-    await alreadyCounted(`widget-session:ip:${ip}`, SESSIONS_PER_IP_HOUR);
-    const refused = await session(alpha, {}, ip);
+    await alreadyCounted(`widget-session:ip:${ip}`, SESSIONS_PER_IP_HOUR, at);
+    const refused = await session(alpha, {}, ip, at);
     expect(refused.status).toBe(429);
     expect(refused.body.reason).toBeUndefined();
     expect(Number(refused.retryAfter)).toBeGreaterThan(0);
@@ -366,24 +375,27 @@ describe("limits of sessions", () => {
   it("takes nothing from the sessions of the company for an address above its limit", async () => {
     const company = await companyWithWidget("Ivo Ip");
     const ip = anIp();
-    await alreadyCounted(`widget-session:ip:${ip}`, SESSIONS_PER_IP_HOUR);
-    expect((await session(company, {}, ip)).status).toBe(429);
+    const at = midHour();
+    await alreadyCounted(`widget-session:ip:${ip}`, SESSIONS_PER_IP_HOUR, at);
+    expect((await session(company, {}, ip, at)).status).toBe(429);
     expect(await owner.rateLimit.findFirst({ where: { key: `widget-session:company:${company.id}` } })).toBeNull();
   });
 
   it("asks every address for a proof above half the hourly sessions of the company", async () => {
     const company = await companyWithWidget("Petra Proof");
-    await alreadyCounted(`widget-session:company:${company.id}`, PROOF_ABOVE_COMPANY_HOUR);
-    expect((await session(company, {}, anIp())).body.reason).toBe("proof_needed");
+    const at = midHour();
+    await alreadyCounted(`widget-session:company:${company.id}`, PROOF_ABOVE_COMPANY_HOUR, at);
+    expect((await session(company, {}, anIp(), at)).body.reason).toBe("proof_needed");
   });
 
   it("offers only the person button above the hourly sessions of a company, from many addresses, and tells the owner once", async () => {
     const company = await companyWithWidget("Sam Spike");
-    await alreadyCounted(`widget-session:company:${company.id}`, SESSIONS_PER_COMPANY_HOUR);
+    const at = midHour();
+    await alreadyCounted(`widget-session:company:${company.id}`, SESSIONS_PER_COMPANY_HOUR, at);
     for (let index = 0; index < 2; index++) {
-      const asked = await session(company, {}, anIp());
+      const asked = await session(company, {}, anIp(), at);
       const { challenge, bits } = asked.body.challenge as { challenge: string; bits: number };
-      const started = await session(company, { proof: { challenge, nonce: solveProof(challenge, bits) } }, anIp());
+      const started = await session(company, { proof: { challenge, nonce: solveProof(challenge, bits) } }, anIp(), at);
       expect(started.body.only_person).toBe(true);
     }
     expect(await owner.outboxEvent.count({ where: { tenantId: company.id, eventType: CHAT_SPIKE_EVENT } })).toBe(1);
@@ -391,16 +403,17 @@ describe("limits of sessions", () => {
 
   it("keeps the visitor's request when telling the owner fails, and tells the owner with the next request (#112)", async () => {
     const company = await companyWithWidget("Fay Failing");
-    const token = await tokenOf(company);
-    await alreadyCounted(`widget-message:company:${company.id}`, VISITOR_MESSAGES_PER_COMPANY_HOUR);
+    const at = midHour();
+    const token = await tokenOf(company, at);
+    await alreadyCounted(`widget-message:company:${company.id}`, VISITOR_MESSAGES_PER_COMPANY_HOUR, at);
     const publish = vi.spyOn(eventBus(), "publish").mockRejectedValueOnce(new Error("The outbox is down."));
     try {
-      expect((await say(token, "Hello")).body).toMatchObject({ status: 429, reason: "person_only" });
+      expect((await say(token, "Hello", newId(), at)).body).toMatchObject({ status: 429, reason: "person_only" });
     } finally {
       publish.mockRestore();
     }
     expect(await owner.outboxEvent.count({ where: { tenantId: company.id, eventType: CHAT_SPIKE_EVENT } })).toBe(0);
-    expect((await say(token, "Hello again")).body).toMatchObject({ status: 429, reason: "person_only" });
+    expect((await say(token, "Hello again", newId(), at)).body).toMatchObject({ status: 429, reason: "person_only" });
     expect(await owner.outboxEvent.count({ where: { tenantId: company.id, eventType: CHAT_SPIKE_EVENT } })).toBe(1);
   });
 
@@ -416,9 +429,10 @@ describe("limits of sessions", () => {
 
   it("refuses visitor messages above the hourly limit of the company with person_only", async () => {
     const company = await companyWithWidget("Mia Many");
-    const token = await tokenOf(company);
-    await alreadyCounted(`widget-message:company:${company.id}`, VISITOR_MESSAGES_PER_COMPANY_HOUR);
-    expect((await say(token, "Hello")).body).toMatchObject({ status: 429, reason: "person_only" });
+    const at = midHour();
+    const token = await tokenOf(company, at);
+    await alreadyCounted(`widget-message:company:${company.id}`, VISITOR_MESSAGES_PER_COMPANY_HOUR, at);
+    expect((await say(token, "Hello", newId(), at)).body).toMatchObject({ status: 429, reason: "person_only" });
     expect(await owner.outboxEvent.count({ where: { tenantId: company.id, eventType: CHAT_SPIKE_EVENT } })).toBe(1);
   });
 });
