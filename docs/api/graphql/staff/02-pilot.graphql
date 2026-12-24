@@ -1292,6 +1292,8 @@ extend type Mutation {
 extend type Tenant {
   "The read-only demo company. Every change answers READ_ONLY with the reason demo."
   isDemo: Boolean!
+  "AI answers customers now: the assistant is on, a model is set, it is within its hours and below the daily cost. Return to AI needs it."
+  aiAnswersNow: Boolean! @auth(permission: "conversation.read")
 }
 
 "The records that the tour of the demo opens (PILOT-F11), in the current copy of the demo company."
