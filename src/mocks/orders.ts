@@ -9,6 +9,7 @@ import { MOCK_NOW } from "./fixtures";
 import { winLead, type MockActor } from "./leads";
 import type { MockRecord, Store } from "./store";
 import { HOUR_MS, MINUTE_MS } from "@/platform/time/units";
+import { t } from "@/ui/messages";
 
 // The orders and visits of alpha for MVP-F6, one order in each state the pages show, and the mock of the order
 // operations. It keeps the rules of MVP-B6 and MVP-B7 that the pages show: an order is confirmed only with a held visit,
@@ -19,6 +20,10 @@ type Args = Record<string, unknown>;
 
 /** Longest name of a job, as ORDER_NAME_MAX of src/modules/orders/commands.ts, which the mock does not load. */
 const ORDER_NAME_MAX = 200;
+/** Longest comment of a hold, as REASON_MAX in src/modules/orders/commands.ts. */
+const REASON_MAX = 2000;
+/** Visits whose work has started, as STARTED_VISITS in src/modules/orders/workflow.ts: a release goes back to in progress. */
+const STARTED_VISITS = ["IN_PROGRESS", "COMPLETED", "INCOMPLETE"];
 
 type Resolver = GraphQLFieldResolver<unknown, GraphQLContext, Args>;
 
@@ -330,6 +335,10 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
   visit(order({ customer: kim, status: "CONFIRMED", lines: [camera], hoursAgo: 28 }), { status: "SCHEDULED", startsAt: at(weekday, "09:00"), minutes: 30, employee: person("Casey Baker") });
   // For a toast over the open panel (#284): a visit of Casey Cruz that only that test moves.
   visit(order({ customer: rachel, status: "CONFIRMED", lines: [camera], hoursAgo: 29 }), { status: "SCHEDULED", startsAt: at(weekday, "09:00"), minutes: 30, employee: person("Casey Cruz") });
+  // An order on hold for parts (PILOT-B6.6, #450): the hold cancelled its visit, and it waits to be released.
+  const onHold = order({ customer: kim, status: "ON_HOLD", lines: [ac], hoursAgo: 90, name: "Attic AC, waiting for a part" });
+  onHold.holdReason = "PARTS";
+  visit(onHold, { status: "CANCELLED", startsAt: at(2, "09:00"), minutes: 120, employee: lee });
   visits.push(...busyDay(input.employees, location, today));
 
   // The finished order: an open invoice, a deposit taken before it, and photos from the phone.
@@ -731,6 +740,59 @@ export function orderResolvers(deps: OrderDeps) {
       if ("refusal" in loaded) return loaded.refusal;
       if (!["REQUESTED", "CONFIRMED"].includes(String(loaded.order.status))) return { salesOrder: loaded.order, errors: [error("INVALID_TRANSITION", null, "After the first visit has started, only the company can cancel.")] };
       return cancel(loaded.store, loaded.order, String(args.reason ?? "").trim() || null);
+    },
+    // PILOT-B6.6 (#450), as src/modules/orders/commands.ts: hold, release and rework.
+    orderHold: (_parent, args, context) => {
+      const loaded = load(context, args, "order.manage");
+      if ("refusal" in loaded) return loaded.refusal;
+      const { store, order } = loaded;
+      const comment = String(args.comment ?? "").trim();
+      if (comment.length > REASON_MAX) return { salesOrder: order, errors: [error("VALIDATION", "too_long", "The comment is too long.", ["comment"])] };
+      if (!["CONFIRMED", "IN_PROGRESS"].includes(String(order.status))) return { salesOrder: order, errors: [error("INVALID_TRANSITION", null, "Only a confirmed order or one in progress can be put on hold.")] };
+      const visits = visitsOf(store, order);
+      if (visits.some((visit) => visit.status === "IN_PROGRESS")) {
+        return { salesOrder: order, errors: [error("GUARD_FAILED", "visit_running", "A visit of this order has started and is not finished.")] };
+      }
+      const reason = comment || String(args.reason).toLowerCase();
+      for (const visit of visits) if (OPEN_VISITS.includes(String(visit.status))) bump(visit, { status: "CANCELLED", holdExpiresAt: null, cancelReason: reason });
+      bump(order, { status: "ON_HOLD", holdReason: args.reason });
+      // The office gets a task for the hold, without an assignee, as holdTask on the server.
+      const now = nowIso();
+      store.put({
+        __typename: "Task",
+        id: newId(),
+        createdAt: now,
+        updatedAt: now,
+        version: 1,
+        title: t("tasks.system.orderHeld", { number: String(order.number) }),
+        subject: { type: "SALES_ORDER", id: order.id },
+        assignee: null,
+        dueAt: null,
+        doneAt: null,
+        createdBy: { __typename: "Actor", type: "SYSTEM", id: null, name: t("timeline.actor.system") },
+      });
+      return { salesOrder: order, errors: [] };
+    },
+    orderRelease: (_parent, args, context) => {
+      const loaded = load(context, args, "order.manage");
+      if ("refusal" in loaded) return loaded.refusal;
+      const { store, order } = loaded;
+      if (order.status !== "ON_HOLD") return { salesOrder: order, errors: [error("INVALID_TRANSITION", null, "Only an order on hold can be released.")] };
+      // Back to where the work was: in progress if a visit of the order has started, otherwise confirmed.
+      const started = visitsOf(store, order).some((visit) => STARTED_VISITS.includes(String(visit.status)));
+      bump(order, { status: started ? "IN_PROGRESS" : "CONFIRMED", holdReason: null });
+      return { salesOrder: order, errors: [] };
+    },
+    orderRework: (_parent, args, context) => {
+      const loaded = load(context, args, "order.manage");
+      if ("refusal" in loaded) return loaded.refusal;
+      const { order } = loaded;
+      if (order.status !== "COMPLETED") return { salesOrder: order, errors: [error("INVALID_TRANSITION", null, "Only a completed order can be opened again.")] };
+      const reason = String(args.reason ?? "").trim();
+      if (!reason) return { salesOrder: order, errors: [error("VALIDATION", "required", "Enter the reason.", ["reason"])] };
+      // The order needs a new visit; when it is finished, the order is completed again (completeOrder of the schedule).
+      bump(order, { status: "IN_PROGRESS", completedAt: null });
+      return { salesOrder: order, errors: [] };
     },
     appointmentHold: (_parent, args, context) => {
       const session = allowed(context, "schedule.manage");

@@ -2196,6 +2196,7 @@
     "system": {
       "quoteClosed": "Follow up {name}: quote {number} has ended",
       "orderHeld": "Order {number} is on hold: plan how it goes on",
+      "orderHeld": "Order {number} is on hold: plan how it goes on",
       "lateCancel": "Order {number}: the customer cancels late. Decide whether to cancel it and charge the fee",
       "giveMoneyBack": "Order {number} is cancelled: give back the money that was taken",
       "leadReopened": "Follow up {name}: the lead is open again",
