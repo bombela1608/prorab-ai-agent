@@ -10,6 +10,7 @@ import { newId } from "@/platform/ids";
 import { asSystem, withTenant } from "@/platform/tenancy";
 import type { CommandScope } from "@/platform/commands";
 import { created, MEMBERSHIP, mustTransition } from "@/platform/transitions";
+import { noteCompany } from "./company-log";
 
 // Companies, logins and members for tests of MVP-B4 and later stories. The rows that a test needs as a starting point
 // are written with the owner connection; everything under test goes through the real code.
@@ -53,6 +54,7 @@ export async function createStaffCompany(owner: Database, founder: TestLogin): P
   );
   if (errors.length > 0) throw new Error(`The test company was not made: ${JSON.stringify(errors)}`);
   const tenant = await owner.tenant.findUniqueOrThrow({ where: { slug }, select: { id: true } });
+  await noteCompany(tenant.id);
   return { id: tenant.id, slug };
 }
 

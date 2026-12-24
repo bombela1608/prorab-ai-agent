@@ -252,7 +252,7 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 
 As a developer, I can prove what the customer agreed to.
 
-**Status:** In progress (quotes, approvals, links, acceptance by phone, PDF and emails; the portal follows) · **Needs:** B10
+**Status:** In progress (quotes, approvals, links, acceptance by phone, PDF and emails; the portal follows). The follow-ups of #571 are done: each quote email goes out once, a quote that changed before the worker came still gets its PDF, a long line goes on over the next page, a cancelled closing makes the PDFs it skipped without emails, and a display name has no `@` · **Needs:** B10
 
 **Read first:** [quote workflow](../../state-machines.md#quote), [lead workflow](../../state-machines.md#lead), [finding the company](../../multi-tenancy.md#finding-the-company)
 
@@ -282,7 +282,8 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 *Customer*
 - The link opens the quote without signing in. The first opening is stored as `viewed`.
 - Accepting stores name, time, IP, and the checksum of the exact PDF. Accepting twice creates one order.
-- An expired or replaced quote cannot be accepted, even from an open page. It returns `GUARD_FAILED` with the reason `quote_expired` or `quote_replaced`. The old link leads to the new revision as soon as that one is sent.
+- An expired or replaced quote cannot be accepted, even from an open page. It returns `GUARD_FAILED` with the reason `quote_expired` or `quote_replaced`. The old link leads to the new revision as soon as that one is sent. It leads there only while that revision is sent or accepted. When the newest sent revision is withdrawn, declined, expired or replaced by a draft, the old link leads nowhere (#567).
+- A signed name is one line with at least one letter or digit. Control characters, format characters such as bidi overrides and zero-width spaces, and line separators are refused with `VALIDATION`: `control_characters` or `no_letters` (#567).
 - `quoteAccept` in the staff schema records an agreement by phone. It needs a note, and stores the member instead of the name of the customer.
 - The order from a quote is `requested`, with the lines, prices and tax of the quote. It does not expire after 48 hours. The office gets a notification and plans the visit.
 - The lines and prices of an order from a quote stay as accepted. Only a person with `quote.approve` can change them. Others get `FORBIDDEN`.
@@ -302,9 +303,11 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 - `LINK_SIGNING_KEYS` holds the keys with their ids. New links use the newest key. During a key change the old key is still accepted, so links that were sent keep working. The change is in [PILOT-I4](integration.md#pilot-i4-safe-changes).
 - Link pages send `Referrer-Policy: no-referrer`. Access logs of the load balancer and the application write the path of a link without the token.
 - The company of a portal request comes only from the hostname.
+- The portal endpoint takes only `POST`, so the token of a link never stands in an address; `GET` answers `405`. In production it also refuses introspection (`__schema`, `__type`) with `VALIDATION`. Our tools read the schema files, not the endpoint (#567).
 - The migration adds the stage "Quoted" before "Won" to each pipeline that has no stage for `quoted`.
 - A logo is a PNG or JPEG of at most 1 MB. SVG is refused, because it can contain code.
 - The logo and the display name are also on invoices that are issued from now on.
+- The display name has no line breaks or other control characters (`control_characters`) and no `@` (`email_sign`). It is the sender name of the emails of the company, and with `@` it could look like another email address (#571).
 
 **Not here:** Quotes written by AI (v1.0), templates, a deposit inside the quote.
 
@@ -493,7 +496,7 @@ Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employ
 
 As a developer, I let customers in without opening anything else.
 
-**Status:** In progress. Built in part 1 (started before B3, B5 and B6 are done, decided on 2026-12-23 in #389): sign-in by a link or a code (`/auth/magic-link`, `/auth/magic-link/confirm` and `/auth/sign-out` on the host of the company), the session in the cookie `__Host-portal-session`, `profile`, `profileSave`, `addressSave`, and the customer's own `orders`, `order`, `quotes` and `invoices` (done when 1, 2, 3, 4 and 7). Until B6 the `cancellation` of an open order is `ASK` and `canReschedule` is false; until B5 `canPay` is false. Open: booking, free times, moving and cancelling (with B6), `quoteAccept` and `quoteDecline` with a session, the chat (with B3), done when 5 and 6 · **Needs:** B3, B4, B5, B6
+**Status:** In progress. Built in part 1 (started before B3, B5 and B6 are done, decided on 2026-12-23 in #389): sign-in by a link or a code (`/auth/magic-link`, `/auth/magic-link/confirm` and `/auth/sign-out` on the host of the company), the session in the cookie `__Host-portal-session`, `profile`, `profileSave`, `addressSave`, and the customer's own `orders`, `order`, `quotes` and `invoices` (done when 1, 2, 3, 4 and 7). The release gate signs a customer in on the production build (`e2e/portal.spec.ts`). Until B6 the `cancellation` of an open order is `ASK` and `canReschedule` is false; until B5 `canPay` is false. Open: booking, free times, moving and cancelling (with B6), `quoteAccept` and `quoteDecline` with a session, the chat (with B3), done when 5 and 6 · **Needs:** B3, B4, B5, B6
 
 **Read first:** [identity](../../multi-tenancy.md#identity), [portal schema](../../api/graphql/portal.graphql), the paths `/auth/magic-link` in [openapi.yaml](../../api/openapi.yaml)
 
@@ -539,7 +542,8 @@ Operations: portal `profile`, `profileSave`, `addressSave`, `services`, `slots`,
 - The portal has no passwords in the pilot. `passwordSet` answers `NOT_IMPLEMENTED`.
 - Signing in stores the version of the terms that is shown above the button.
 - The session cookie belongs to the hostname of the company. The worker and the staff pages cannot use it.
-- Public operations are limited to 60 a minute per IP.
+- Public operations are limited to 60 a minute per IP. Each root field counts, aliases too. An IPv6 address counts by its /64 network.
+- The window is fixed, so up to twice the limit can pass around the end of a minute. All requests without an IP share one counter, as in [MVP-B3](../mvp/backend.md#mvp-b3-sign-up-and-sign-in): with a wrong `TRUSTED_PROXIES`, such as 1 behind a CDN that needs 2, all customers share it. The image writes a warning at start when `TRUSTED_PROXIES` is 0 (#567).
 - Deliveries, positions, reservations, surveys, devices, uploads, marketing, `verificationSend` and `verificationConfirm` in the portal schema belong to later phases and answer `NOT_IMPLEMENTED`.
 
 **Not here:** One login for several companies, passwords, photos from customers, own domain (later).

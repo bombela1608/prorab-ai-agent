@@ -131,8 +131,17 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     expect(await scrollsSideways(page)).toBe(false);
     if (width === "phone") expect(await smallTargets(page)).toEqual([]);
     await expectNoAxeErrors(page);
-    // PILOT-F7.D25: a period changes the numbers, and the start page keeps it without the address.
-    await page.getByRole("navigation", { name: "Period and location" }).getByRole("link", { name: "This quarter" }).click();
+    // PILOT-F7.D26 (#552): on the production build with its strict CSP the blocks are live, and Refresh loads them again.
+    const live = page.getByRole("group", { name: "Updates of the start page" });
+    await expect(live.getByRole("status")).toHaveText(/^Updated \d{2}:\d{2}$/);
+    await live.getByRole("button", { name: "Refresh" }).click();
+    await expect(live.getByRole("button", { name: "Refresh" })).toBeEnabled();
+    await expect(live.getByRole("status")).toHaveText(/^Updated \d{2}:\d{2}$/);
+    // PILOT-F7.D25: a company with one location has no location to choose.
+    const choice = page.getByRole("navigation", { name: "Period and location" });
+    await expect(choice.getByRole("combobox", { name: "Location" })).toHaveCount(0);
+    // A period changes the numbers, and the start page keeps it without the address.
+    await choice.getByRole("link", { name: "This quarter" }).click();
     await expect(page.getByRole("region", { name: "This quarter", exact: true }).getByRole("link", { name: /^Active orders/ })).toBeVisible();
     await page.goto(`/t/${setup.full.slug}`);
     await expect(page.getByRole("region", { name: "This quarter", exact: true })).toBeVisible();
@@ -198,6 +207,12 @@ test("@release-gate each role sees the blocks it may open", async ({ browser }) 
   // PILOT-F7.D20: the cost of AI is for the owner only. Without it and without conversations the block says so.
   await expect(block(operations, "Assistant").getByText("No conversations in the last 7 days.")).toBeVisible();
   await expect(block(operations, "Assistant").getByRole("meter")).toHaveCount(0);
+  // PILOT-F7.D27 (#552): the third wave too, with the choice of period; the card Getting started is for owner and admin.
+  for (const name of ["Orders", "Team today"]) await expect(block(operations, name)).toBeVisible();
+  await expect(operations.getByRole("region", { name: "Customers", exact: true })).toBeVisible();
+  await expect(operations.getByRole("navigation", { name: "Period and location" })).toBeVisible();
+  await expect(operations.getByRole("group", { name: "Updates of the start page" })).toBeVisible();
+  await expect(block(operations, "Getting started")).toHaveCount(0);
   await close(operations);
 
   // A specialist starts on their own page of work, which shows their visits of today (owner's decision on the first pages).
