@@ -90,6 +90,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `VALIDATION` | `wrong_currency` | Amount is not in the currency of the company |
 | `VALIDATION` | `wrong_sign_in` | The email or the password is wrong. The same for an unknown email |
 | `VALIDATION` | `link_invalid` | The link of an email was used, is too old, or was replaced by a newer one |
+| `VALIDATION` | `code_invalid` | The link or code of a customer's sign-in does not work: it is wrong, used, too old, or refused after 5 wrong codes |
 | `VALIDATION` | `wrong_password` | The password is not the one of the sign-up whose link was pressed |
 | `VALIDATION` | `password_short` | The password has fewer than 12 characters |
 | `VALIDATION` | `terms_old` | The accepted version of the terms is not the current one |
@@ -133,6 +134,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `GUARD_FAILED` | `need_missing`, `contact_missing` | The lead has no need, or no phone and email |
 | `GUARD_FAILED` | `reason_missing` | A lost lead, a declined order, an order cancelled by the company and a written-off invoice need a reason; "not a request" needs spam, duplicate or not served |
 | `GUARD_FAILED` | `customer_in_use` | The customer has open orders or unpaid invoices |
+| `GUARD_FAILED` | `customer_merged` | The customer was merged into another one: no new order, quote, invoice, payment or lead for it, and no merge again (#557). `details` has `mergedIntoId`, the customer that stays, and its name as `customer` if the person may read it |
 | `GUARD_FAILED` | `visit_missing` | The order has no held visit |
 | `GUARD_FAILED` | `visit_running` | A visit of the order has started and is not finished |
 | `GUARD_FAILED` | `hold_expired` | The held time is no longer kept |

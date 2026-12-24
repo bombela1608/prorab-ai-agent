@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectNoAxeErrors, signIn } from "./helpers";
+import { expectNoAxeErrors, signIn, toasts } from "./helpers";
 
 // MVP-F7, part time off: the page /team/time-off with the mock API. The time off of alpha is in src/mocks/schedule.ts.
 // The busy day, four weeks ahead and then the next weekday, has ten visits of Casey Adams (src/mocks/orders.ts).
@@ -44,7 +44,7 @@ test("saving time off over visits names them and links to the calendar, where th
   await drawer(page).getByLabel("From").fill(day);
   await drawer(page).getByLabel("To").fill(day);
   await drawer(page).getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("status").getByText("Time off of Casey Adams is saved.")).toBeVisible();
+  await expect(toasts(page).getByText("Time off of Casey Adams is saved.")).toBeVisible();
   await expect(page.getByText("Casey Adams has 10 visits in this time:")).toBeVisible();
 
   await page.getByRole("link", { name: /Open the calendar on/ }).click();
@@ -80,7 +80,7 @@ test("time off of some hours is checked, saved without visits, changed and delet
 
   await page.getByRole("button", { name: "Delete time off of Ivan Petrov" }).click();
   await page.getByRole("dialog", { name: "Delete this time off?" }).getByRole("button", { name: "Delete" }).click();
-  await expect(page.getByRole("status").getByText("The time off was deleted.")).toBeVisible();
+  await expect(toasts(page).getByText("The time off was deleted.")).toBeVisible();
   await expect(page.getByRole("row", { name: /Ivan Petrov/ })).toHaveCount(0);
 });
 
@@ -101,7 +101,7 @@ test("saved time off whose visits could not be checked says so, rather than that
   await page.unrouteAll();
   await page.getByRole("button", { name: "Delete time off of Ivan Petrov" }).click();
   await page.getByRole("dialog", { name: "Delete this time off?" }).getByRole("button", { name: "Delete" }).click();
-  await expect(page.getByRole("status").getByText("The time off was deleted.")).toBeVisible();
+  await expect(toasts(page).getByText("The time off was deleted.")).toBeVisible();
 });
 
 test("only owner, admin and HR enter time off", async ({ page }) => {

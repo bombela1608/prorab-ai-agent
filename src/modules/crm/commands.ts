@@ -9,6 +9,7 @@ import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { lockCurrency } from "@/platform/tenancy";
 import { LEAD, transition, type TransitionData } from "@/platform/transitions";
 import { createLead } from "./new-lead";
+import { mergedCustomerError } from "./merged";
 import { customersInRange, isNoteSubject, leadsInRange, NOTE_SUBJECTS, subjectLabel } from "./queries";
 import { CRM_NAME_MAX, CRM_TEXT_MAX, DEFAULT_PIPELINE, DEFAULT_SOURCES, DEFAULT_STAGES, DISQUALIFY_REASONS, QUOTED_STAGE, normalContact, normalContactEmail, normalPhone } from "./rules";
 import { PENDING_STATUSES } from "@/modules/finance/rules";
@@ -129,6 +130,13 @@ async function writeContacts(scope: CommandScope, customerId: string, contacts: 
   const { tx, tenantId, now } = scope;
   await tx.customerContact.deleteMany({ where: { customerId } });
   await tx.customerContact.createMany({ data: contacts.map((contact) => ({ id: newId(), tenantId, customerId, ...contact, createdAt: now, updatedAt: now })) });
+  // A portal login made with an email that the office removed is disabled and its sessions end, so a wrong email does
+  // not keep access to the customer (PILOT-B7, decided in #389). Cost: one update by the index of the customer.
+  const emails = contacts.filter((contact) => contact.kind === "email").map((contact) => contact.valueNormalized);
+  await tx.customerAccount.updateMany({ where: { customerId, disabledAt: null, email: { notIn: emails } }, data: { disabledAt: now, sessionsEndedAt: now, updatedAt: now } });
+  // An email that the office adds back, as after a mistake, enables its login again; its old sessions stay ended (#663).
+  // Removing the email is the only way a login is disabled today. Cost: one update by the index of the customer.
+  await tx.customerAccount.updateMany({ where: { customerId, disabledAt: { not: null }, email: { in: emails } }, data: { disabledAt: null, updatedAt: now } });
 }
 
 /**
@@ -369,8 +377,12 @@ export const saveLead = defineCommand({
     // The customer a lead has already stays, also when it was archived since.
     const linked = existing?.customerId ?? null;
     const choosable = scope.can("customer.read") ? customersInRange(scopeFilter(scope, "customer.read")) : null;
-    if (input.customerId && input.customerId !== linked && (!choosable || (await tx.customer.count({ where: { AND: [{ id: input.customerId, archivedAt: null, mergedIntoId: null }, choosable] } })) === 0)) {
-      errors.push(invalid(["input", "customerId"], "The customer does not exist."));
+    if (input.customerId && input.customerId !== linked) {
+      const merged = await mergedCustomerError(scope, input.customerId, ["input", "customerId"]);
+      if (merged) errors.push(merged);
+      else if (!choosable || (await tx.customer.count({ where: { AND: [{ id: input.customerId, archivedAt: null, mergedIntoId: null }, choosable] } })) === 0) {
+        errors.push(invalid(["input", "customerId"], "The customer does not exist."));
+      }
     }
     // The conversation of a new lead: one of customers, read by conversation.read, which has no narrower range.
     const conversationId = !leadId && input.conversationId ? input.conversationId : null;

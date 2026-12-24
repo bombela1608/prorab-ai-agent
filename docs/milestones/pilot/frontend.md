@@ -113,7 +113,7 @@ Operations: `conversations`, `conversation`, `messages`, `conversationAccept`, `
 - Opening one shows messages, the customer and the AI's summary. The customer part shows the next visit, the balance, leads, orders, and other conversations of the same customer.
 - Messages of AI have a badge. It opens the sources and the steps of the answer.
 - Writing into a conversation that AI handles first asks to take over. The text stays in the field.
-- It can be returned to AI or marked as resolved. Returning is disabled with the reason if AI is off or the customer writes by SMS or email.
+- It can be returned to AI or marked as resolved. Returning is disabled with the reason if AI is off or the customer writes by SMS or email. Whether AI answers now comes from `Tenant.aiAnswersNow`, the check of the server guard (review of #686).
 - New messages appear live. If the person has scrolled up, a button shows the number of new ones.
 - A visitor without a customer can be linked to one, or a new customer is filled in with the name, phone and email of the visitor.
 - "New order" and "New lead" open the form with the customer and the summary. The new lead belongs to the conversation; a conversation has at most one lead, and once it has one the panel links to it instead of offering "New lead".
@@ -139,7 +139,7 @@ Operations: `conversations`, `conversation`, `messages`, `conversationAccept`, `
 
 As an owner, I tell the AI how to talk and what it may use.
 
-**Status:** In progress. `/settings/knowledge` is built on the real operations of PILOT-B2 and tested against the mock: the audience is chosen before the upload, each document shows whether it is being read, is ready or failed with how to fix the file, "Read again", withdrawing after a question, and "Try a question" as a customer or as staff. Files go through `uploadCreate` and the file store, as other uploads. `/settings/assistant/website` is built on `channels` and `widgetSave`: allowed websites, greeting, main color, the code for the website with Copy, and whether the chat was seen on a website in the last 24 hours. Open: `/settings/assistant` (settings, hours, the list before the first switch-on, the test chat, the numbers of 7 days, and done when 1), which needs PILOT-B3; done when 2 is by hand · **Needs:** MVP-I5
+**Status:** In progress. `/settings/knowledge` is built on the real operations of PILOT-B2 and tested against the mock: the audience is chosen before the upload, each document shows whether it is being read, is ready or failed with how to fix the file, "Read again", withdrawing after a question, and "Try a question" as a customer or as staff. Files go through `uploadCreate` and the file store, as other uploads. `/settings/assistant/website` is built on `channels` and `widgetSave`: allowed websites, greeting, main color, the code for the website with Copy, and whether the chat was seen on a website in the last 24 hours. `/settings/assistant` is built on `aiAgents` and `aiAgentSave` (#406): AI on or off in one click without a question, with the number of running conversations that go to people, and the name, tone, hours (Always, When we are open, When we are closed, own times with ScheduleField) and instructions of at most 2,000 characters. Open: on `/settings/assistant` the list before the first switch-on (#408), the test chat (#410) and the numbers of 7 days (#411); done when 2 is by hand · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B2](backend.md#pilot-b2-knowledge), [PILOT-B3](backend.md#pilot-b3-ai-assistant); wireframes [assistant](../../wireframes/agent-settings.svg), [knowledge](../../wireframes/knowledge.svg)
 
@@ -288,7 +288,7 @@ Operations: all portal operations of PILOT-B4, B5 and B7; REST `/auth/magic-link
 
 As an owner, I start with my existing customers and see how the month goes.
 
-**Status:** In progress. The first screen is built block by block in the slices of #383, listed in the [queue](queue.md); the third wave has orders by status (D24), live blocks (D26), team today (D22) and customers (D23). Open: the slices that the queue lists as free, the import pages and the messages · **Needs:** MVP-I5
+**Status:** In progress. The first screen is built block by block in the slices of #383, listed in the [queue](queue.md); the third wave has orders by status (D24), live blocks (D26), team today (D22) and customers (D23); its final pass (D27) adds phone stories of Orders, Team today and Customers, and the gate checks the live header, the choice of location and the third-wave blocks of each role. Open: the slices that the queue lists as free, the import pages and the messages · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B8](backend.md#pilot-b8-sms-and-email), [PILOT-B9](backend.md#pilot-b9-import-and-clean-records); wireframes [dashboard](../../wireframes/owner-dashboard.svg), [import](../../wireframes/customer-import.svg), [merge](../../wireframes/customer-merge.svg), [channels](../../wireframes/channels.svg)
 
@@ -324,6 +324,7 @@ Operations: `ownerDashboard`, `customerImport`, `importJob`, `customerMerge`, `c
 - Settings for reminders and for the company's phone number and mailbox.
 - The number shows where the registration with the carriers stands and what is missing. Until then the page says that messages go by email.
 - Reminders can be switched off, separately for visits and invoices. The page shows each message with example data in both languages.
+- "Customer messages" above them has two switches: emails and texts to customers (`messages.send`, PILOT-B8) and receipts of payments (`receipts.send`, PILOT-B5). Both are off by default, and each says that turning it on reaches real customers. Only the owner switches them; others read whether each is on. A switch shows only when the server has its setting.
 
 **Decided**
 - Numbers on the dashboard come from the same queries as the lists they open.
@@ -340,6 +341,7 @@ Operations: `ownerDashboard`, `customerImport`, `importJob`, `customerMerge`, `c
 - The import accepts CSV files of up to 10,000 rows.
 - The preview is made in the browser. The server checks each row again.
 - The times of the reminders are fixed in the pilot.
+- Turning customer messages on is the owner's decision, as closing the company is, so the switches need `tenant.close`, not `tenant.manage`. Both stay off until Eugene decides.
 
 **Not here:** Charts, reports with periods and export (v1.0), own texts for messages.
 
@@ -352,7 +354,7 @@ Operations: `ownerDashboard`, `customerImport`, `importJob`, `customerMerge`, `c
 
 As an owner, I tell the system who can do what and when, so that it offers only times we can keep.
 
-**Status:** Not started · **Needs:** MVP-I5
+**Status:** In progress. Built: the postal codes of a location, pasted as a list with wrong ones marked, as a part with its stories and the mock of `serviceAreas` and `serviceAreaSave` (#454). Open: the postal codes on `/settings/locations` once `serviceAreas` is built (#448), and the rest of the story · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B6](backend.md#pilot-b6-scheduling-in-real-life); wireframes [shifts](../../wireframes/shifts.svg), [hold](../../wireframes/order-hold.svg), [booking rules](../../wireframes/booking-rules.svg), [calendar](../../wireframes/calendar.svg)
 

@@ -7,6 +7,8 @@ const WIDTH = 96;
 const HEIGHT = 28;
 /** Room for the stroke and the dot of the last value, so neither is cut at the edge. */
 const PAD = 3;
+/** The tint of the area under the line: light enough that the line keeps its contrast against it. */
+const AREA_OPACITY = 0.12;
 
 export interface SparklineProps {
   /** The values, the oldest first. Fewer than two draw nothing. */
@@ -29,9 +31,12 @@ export function Sparkline({ values, label, className }: SparklineProps) {
   if (values.length < 2) return null;
   const points = sparklinePoints(values);
   const [lastX, lastY] = points[points.length - 1];
+  const line = points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
   return (
     <svg role="img" aria-label={label} viewBox={`0 0 ${WIDTH} ${HEIGHT}`} width={WIDTH} height={HEIGHT} className={cn("shrink-0 text-brand", className)}>
-      <polyline points={points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+      {/* The area under the line, in a soft tint of the line: the shape of the trend reads at a glance. */}
+      <polygon points={`${points[0][0].toFixed(1)},${HEIGHT} ${line} ${lastX.toFixed(1)},${HEIGHT}`} fill="currentColor" opacity={AREA_OPACITY} />
+      <polyline points={line} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
       <circle cx={lastX.toFixed(1)} cy={lastY.toFixed(1)} r={PAD - 0.5} fill="currentColor" />
     </svg>
   );

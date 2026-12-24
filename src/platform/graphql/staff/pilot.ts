@@ -1216,6 +1216,7 @@ builder.mutationFields((t) => ({
 
 builder.objectFields(TenantRef, (t) => ({
     isDemo: t.field({ type: "Boolean", nullable: false, description: "The read-only demo company. Every change answers READ_ONLY with the reason demo.", resolve: get("isDemo") }),
+    aiAnswersNow: t.field({ type: "Boolean", nullable: false, description: "AI answers customers now: the assistant is on, a model is set, it is within its hours and below the daily cost. Return to AI needs it.", extensions: { directives: { auth: { permission: "conversation.read" } } }, resolve: aiResolvers.aiAnswersNow as never }),
 }));
 
 export const DemoRecordsRef = builder.objectRef<Record<string, unknown>>("DemoRecords");

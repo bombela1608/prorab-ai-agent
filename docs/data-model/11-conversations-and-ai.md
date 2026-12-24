@@ -51,6 +51,7 @@ One thread with a customer or staff member. Tenant-owned.
 | `locale` | text | yes | — | — |
 | `previous_id` | uuid | yes | — | → [`conversation`](11-conversations-and-ai.md#conversation) |
 | `ai_turn` | integer | no | `0` | Raised by each customer message and each takeover. An AI run with an older number saves nothing |
+| `ai_shown_turn` | integer | yes | — | The turn of the last sentence of AI shown. A request of AI delivered again for this turn makes no second answer |
 | `is_spam` | boolean | no | `false` | Later messages of this visitor are refused |
 | `waiting_since` | timestamptz | yes | — | Start of `human_queued`. Null in every other status |
 | `last_message_at` | timestamptz | no | — | — |
@@ -218,6 +219,20 @@ Evidence behind an answer. Tenant-owned, append-only.
 | `score` | numeric(7,4) | yes | — | — |
 
 Rules: index (`tenant_id`, `ai_run_id`).
+
+## ai_cost_hold
+
+The cost that a running answer of AI may still spend. Before each call of the model, a run adds the cost of one step to
+its hold, in the same transaction as the check of the daily limit, so runs at the same time cannot all pass the check
+and spend together. The run deletes its hold when it saves its `ai_run`. A hold whose last step is older than twice the time of an answer
+counts no more, as after a worker stopped. Tenant-owned. Added in PILOT-B3.5 (review of #686).
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | — | The run: the id of its event, or of the request of the test chat |
+| `amount_micros` | bigint | no | — | Millionths of a US dollar |
+
+Rules: index (`tenant_id`, `created_at`).
 
 ## ai_feedback
 
