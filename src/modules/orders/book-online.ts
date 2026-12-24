@@ -1,6 +1,6 @@
 import { customerFromChat } from "@/modules/crm";
 import { holdAppointment } from "@/modules/schedule/commands";
-import { makeSystemTask } from "@/modules/tasks";
+import { makeSystemTask } from "@/modules/tasks/commands";
 import { RefusedError, type CommandResult, type CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
 import { confirmOrder, createOrder } from "./commands";

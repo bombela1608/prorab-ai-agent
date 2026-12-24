@@ -97,7 +97,7 @@ The portal, account and operator schemas do not use these roles. Their access va
 | `support.manage` | Owner, Admin | `supportGrants`, `supportGrantApprove`, `supportGrantRevoke` |
 | `task.manage` | Owner, Admin, Operations, Finance, HR, Specialist (own) | `taskSave`, `taskComplete` |
 | `task.read` | Owner, Admin, Operations, Finance, HR, Specialist (own) | `tasks` |
-| `tenant.close` | Owner | `tenantClose`, `tenantCloseCancel`, `tenantSettingSet` of `messages.send` |
+| `tenant.close` | Owner | `tenantClose`, `tenantCloseCancel`, `tenantSettingSet` of `messages.send` and `receipts.send` |
 | `tenant.export` | Owner, Admin | `dataExports`, `tenantExport` |
 | `tenant.manage` | Owner, Admin | `tenantSettingSet`, `leadSourceSave`, `pipelineSave`, `customFieldSave`, `brandingSave`, `resourceSave`, `departmentSave`, `tagDelete`, `exampleDataAdd`, `exampleDataRemove`, `industryTemplateApply`, `modulesSet`, `customDomains`, `emailDomains`, `customDomainAdd`, `customDomainCheck`, `customDomainRemove`, `emailDomainAdd` |
 | `tenant.read` | All | `tenant`, `settings`, `onboarding`, `customFields`, `branding`, `industryTemplates` |
