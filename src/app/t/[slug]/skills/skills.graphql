@@ -1,0 +1,17 @@
+# Skills (PILOT-F8.2): who can do what, chosen at the employee and at the service, and created there.
+
+fragment SkillOption on Skill {
+  id
+  name
+}
+
+query Skills {
+  skills { ...SkillOption }
+}
+
+mutation SkillSave($name: String!) {
+  skillSave(name: $name) {
+    skill { ...SkillOption }
+    errors { code reason message field details }
+  }
+}

@@ -381,6 +381,7 @@
     "columnPosition": "Position",
     "columnLogin": "Login",
     "columnSince": "Since",
+    "columnSkills": "Skills",
     "empty": "No employees yet",
     "emptyHint": "Add the people who do the work. People without a login can still be planned for work.",
     "noResults": "No employee matches",
@@ -834,6 +835,11 @@
     "durationTooLong": "A service takes at most {hours} hours. Book longer work as several visits.",
     "minutesRange": "Enter 0 to 59 minutes.",
     "wholeNumber": "Enter a whole number.",
+    "place": "Where the work is done",
+    "placeHint": "At the customer, a visit needs an address. At a location, the customer comes to you.",
+    "placeCustomer": "At the customer's address",
+    "placeLocation": "At our location",
+    "peopleWhole": "Enter a whole number of people, at least 1.",
     "isArchived": "This service is archived. It stays on existing orders but cannot be chosen for new ones."
   },
   "tax": {
@@ -1805,6 +1811,17 @@
     "itemReason": "{name} on {day} ({reason})",
     "empty": "No employees",
     "emptyHint": "Add employees first. Their shifts are planned here."
+  },
+  "skills": {
+    "newLabel": "New skill",
+    "add": "Add skill",
+    "none": "No skills yet.",
+    "employeeLabel": "Skills",
+    "employeeHint": "Visits that need a skill go only to people who have it.",
+    "serviceLabel": "Skills needed",
+    "serviceHint": "The people of a visit together must have these skills. One person can cover several.",
+    "people": "People",
+    "peopleFor": "People with {skill}"
   },
   "invoicePdf": {
     "title": "Invoice {number}",

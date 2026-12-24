@@ -58,6 +58,7 @@ import { notificationRecords, notificationResolvers, notificationSubscription } 
 import { announce, live as mockLive, liveResolvers } from "./live";
 import { alphaTimeOff, scheduleResolvers } from "./schedule";
 import { alphaShifts, shiftResolvers } from "./shifts";
+import { alphaSkills, skillResolvers } from "./skills";
 import { dashboardResolvers } from "./dashboard";
 import { searchResolvers } from "./search";
 import { membersOf, teamResolvers, type TeamDeps } from "./team";
@@ -143,7 +144,10 @@ function alphaRecords(demo = false): Record<string, unknown[]> {
   const orders = alphaOrders({ customers: leads.Customer, services, employees, location: { id: location.id, timeZone: String(location.timeZone) }, south });
   const timeOff = alphaTimeOff({ employees, zone: String(location.timeZone) });
   const shifts = alphaShifts({ employees, location: { id: location.id, timeZone: String(location.timeZone) } });
-  const records: Record<string, unknown[]> = { Employee: employees.map((employee) => employeeRecord(employee, domain)), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, Shift: shifts, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, owner, alphaColleague(employees)), ...knowledgeRecords(), ...aiRecords("USD"), ...quoteRecords(leads.Customer, { id: location.id, timeZone: String(location.timeZone) }, owner, alphaServices(), Date.now(), firstRequest(orders.SalesOrder)), ...serviceAreaRecords(location, "USD") };
+  const employeeRecords = employees.map((employee) => employeeRecord(employee, domain));
+  const serviceRecords = alphaServices() as unknown as MockRecord[];
+  const skillRecords = alphaSkills({ employees: employeeRecords, services: serviceRecords });
+  const records: Record<string, unknown[]> = { Employee: employeeRecords, Location: alphaLocations(), CatalogItem: serviceRecords, Skill: skillRecords, TaxRate: alphaTaxRates(), TimeOff: timeOff, Shift: shifts, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, owner, alphaColleague(employees)), ...knowledgeRecords(), ...aiRecords("USD"), ...quoteRecords(leads.Customer, { id: location.id, timeZone: String(location.timeZone) }, owner, alphaServices(), Date.now(), firstRequest(orders.SalesOrder)), ...serviceAreaRecords(location, "USD") };
   if (!demo) return records;
   // The demo company has more of the pages that a visitor opens first: the inbox, the tasks and the knowledge (PILOT-B11).
   const specialist = employees.find((entry) => entry.fullName === DEMO_LOGINS.specialist.fullName);
@@ -528,6 +532,7 @@ const schedule = scheduleResolvers({
 });
 
 const shifts = shiftResolvers({ storeOf, ownEmployeeId: ownEmployeeIdOf });
+const skills = skillResolvers({ storeOf });
 
 const conversations = conversationResolvers({
   storeOf,
@@ -627,6 +632,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...orders.Query,
     ...schedule.Query,
     ...shifts.Query,
+    ...skills.Query,
     ...invoices.Query,
     ...conversations.Query,
     ...notifications.Query,
@@ -688,6 +694,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...orders.Mutation,
     ...schedule.Mutation,
     ...shifts.Mutation,
+    ...skills.Mutation,
     ...files.Mutation,
     ...invoices.Mutation,
     ...conversations.Mutation,
@@ -728,6 +735,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
           hiredOn: null,
           leftOn: null,
           membership: null,
+          skills: [],
           ...fields,
         });
         return { employee: created, errors: [] };
