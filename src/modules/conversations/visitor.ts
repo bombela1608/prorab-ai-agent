@@ -160,26 +160,61 @@ export const saveVisitorContact = defineCommand({
     await oneAtATime(scope, input.channelId, input.visitorHash);
     const problem = await refusal(scope, input.channelId, input.visitorHash);
     if (problem) return refused(problem);
-    const { country } = await scope.tx.tenant.findUniqueOrThrow({ where: { id: scope.tenantId }, select: { country: true } });
-    const errors: UserError[] = [];
-    const name = input.name?.trim() || null;
-    // The name becomes the contact name of a lead, so it keeps the limit of that name.
-    if (name && name.length > CRM_NAME_MAX) errors.push({ code: "VALIDATION", reason: "too_long", message: "The name is too long.", field: ["name"] });
-    const phone = input.phone?.trim() ? normalPhone(input.phone, country) : null;
-    if (input.phone?.trim() && !phone) errors.push({ code: "VALIDATION", reason: "invalid", message: "This is not a phone number.", field: ["phone"] });
-    const email = input.email?.trim() ? normalContactEmail(input.email) : null;
-    if (input.email?.trim() && !email) errors.push({ code: "VALIDATION", reason: "invalid", message: "This is not an email address.", field: ["email"] });
+    const { name, phone, email, errors } = await contactOf(scope, input);
     if (!name && !input.phone?.trim() && !input.email?.trim()) errors.push({ code: "VALIDATION", reason: "required", message: "Leave a name, phone or email.", field: ["phone"] });
     if (errors.length > 0) return refused(...errors);
     const latest = await latestConversation(scope, input.channelId, input.visitorHash);
     const conversation = latest?.status === CLOSED ? { id: latest.id, isNew: false } : await openConversation(scope, input.channelId, input.visitorHash);
-    await scope.tx.conversation.update({
-      where: { id: conversation.id },
-      data: { ...(name ? { visitorName: name } : {}), ...(phone ? { visitorPhone: phone } : {}), ...(email ? { visitorEmail: email } : {}), version: { increment: 1 }, updatedAt: scope.now },
-    });
+    await keepContact(scope, conversation.id, { name, phone, email });
     await routeIfNew(scope, conversation);
     const { status } = await scope.tx.conversation.findUniqueOrThrow({ where: { id: conversation.id }, select: { status: true } });
     if (WENT_TO_PERSON.has(status) || status === CLOSED) await leadFromConversation(scope, conversation.id);
     return ok({ conversationId: conversation.id });
   },
 });
+
+/** Name, phone and email as a lead stores them, with the problems of each. Cost: one read of the company's country. */
+async function contactOf(scope: CommandScope, input: { name?: string | null; phone?: string | null; email?: string | null }) {
+  const { country } = await scope.tx.tenant.findUniqueOrThrow({ where: { id: scope.tenantId }, select: { country: true } });
+  const errors: UserError[] = [];
+  const name = input.name?.trim() || null;
+  // The name becomes the contact name of a lead, so it keeps the limit of that name.
+  if (name && name.length > CRM_NAME_MAX) errors.push({ code: "VALIDATION", reason: "too_long", message: "The name is too long.", field: ["name"] });
+  const phone = input.phone?.trim() ? normalPhone(input.phone, country) : null;
+  if (input.phone?.trim() && !phone) errors.push({ code: "VALIDATION", reason: "invalid", message: "This is not a phone number.", field: ["phone"] });
+  const email = input.email?.trim() ? normalContactEmail(input.email) : null;
+  if (input.email?.trim() && !email) errors.push({ code: "VALIDATION", reason: "invalid", message: "This is not an email address.", field: ["email"] });
+  return { name, phone, email, errors };
+}
+
+/** Keeps the contact on the conversation; a field left empty stays as it was. */
+async function keepContact(scope: CommandScope, conversationId: string, contact: { name: string | null; phone: string | null; email: string | null }) {
+  await scope.tx.conversation.update({
+    where: { id: conversationId },
+    data: {
+      ...(contact.name ? { visitorName: contact.name } : {}),
+      ...(contact.phone ? { visitorPhone: contact.phone } : {}),
+      ...(contact.email ? { visitorEmail: contact.email } : {}),
+      version: { increment: 1 },
+      updatedAt: scope.now,
+    },
+  });
+}
+
+/**
+ * `save_request` of AI (PILOT-B3.5): keeps name, phone or email on the conversation and makes its lead with the need
+ * that AI wrote, at once, as a request without a booking becomes a lead. A phone or an email is needed, because the
+ * company must reach the customer. One conversation makes at most one lead: a second request only keeps the contact.
+ * Cost: one read of the company, one update, and those of `leadFromConversation`.
+ */
+export async function saveAiRequest(
+  scope: CommandScope,
+  input: { conversationId: string; name: string | null; phone: string | null; email: string | null; need: string | null },
+): Promise<{ ok: true } | { ok: false; errors: UserError[] }> {
+  const { name, phone, email, errors } = await contactOf(scope, input);
+  if (!input.phone && !input.email) errors.push({ code: "VALIDATION", reason: "required", message: "Ask for a phone or email first.", field: ["phone"] });
+  if (errors.length > 0) return { ok: false, errors };
+  await keepContact(scope, input.conversationId, { name, phone, email });
+  await leadFromConversation(scope, input.conversationId, input.need);
+  return { ok: true };
+}

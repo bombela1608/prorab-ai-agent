@@ -6,7 +6,7 @@ import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { ConversationView } from "../conversation-view";
 import { CustomerPanel } from "../customer-panel";
-import { AI_ANSWERS, VIEW_PARAM, viewOf, viewQuery } from "../inbox-shared";
+import { VIEW_PARAM, viewOf, viewQuery } from "../inbox-shared";
 import { InboxView } from "../inbox-view";
 import { DAY_MS } from "@/platform/time/units";
 
@@ -17,7 +17,7 @@ const NEXT_VISIT_DAYS = 365;
 
 /**
  * One conversation of the inbox beside the list of its view, with the customer.
- * Cost: `InboxList` and `InboxConversation`, and `InboxCustomer` for a linked customer. The number of waiting
+ * Cost: `InboxList` and `InboxConversation` (with whether AI answers now, at most four reads), and `InboxCustomer` for a linked customer. The number of waiting
  * conversations comes from the layout, which counts it for the menu.
  */
 export default async function ConversationPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -54,7 +54,7 @@ export default async function ConversationPage({ params, searchParams }: { param
               timeZone={timeZone}
               conversation={conversation}
               messages={detail.messages}
-              aiAvailable={AI_ANSWERS}
+              aiAvailable={detail.tenant.aiAnswersNow}
               canReply={can("conversation.reply")}
             />
             <CustomerPanel

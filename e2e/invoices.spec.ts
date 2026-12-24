@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectNoAxeErrors, freshRecord, reactStarted, scrollsSideways, signIn } from "./helpers";
+import { expectNoAxeErrors, freshRecord, reactStarted, scrollsSideways, signIn, toasts } from "./helpers";
 
 // MVP-F9, part invoices, on the mock. The fixtures of alpha have an invoice in each status (src/mocks/orders.ts):
 // INV-1 partly paid by a deposit, INV-2 paid, INV-3 void, a draft, INV-5 partly paid in cash, INV-6 open and 5 days late,
@@ -105,7 +105,7 @@ test("issuing shows the final document with tax, the address and the due date, t
   await expect(dialog.getByText("The invoice gets its number and can no longer be changed or deleted.")).toBeVisible();
   await expectNoAxeErrors(page);
   await dialog.getByRole("button", { name: "Issue and send" }).click();
-  await expect(page.getByRole("status").getByText(/^Invoice INV-\d+ was issued and is being sent to .+@.+\.$/)).toBeVisible();
+  await expect(toasts(page).getByText(/^Invoice INV-\d+ was issued and is being sent to .+@.+\.$/)).toBeVisible();
   await expect(page.getByRole("heading", { name: /^Invoice INV-\d+$/, level: 1 })).toBeVisible();
   await expect(page.getByText(/^Sent to .+@.+ on /)).toBeVisible();
   await expect(page.getByRole("link", { name: "Download PDF" })).toBeVisible();
@@ -123,7 +123,7 @@ test("a voided invoice offers a new draft for its order, with the same lines", a
   await expect(dialog.getByText("Fill this in.")).toBeVisible();
   await dialog.getByLabel("Reason").fill("Wrong customer name.");
   await dialog.getByRole("button", { name: "Void" }).click();
-  await expect(page.getByRole("status").getByText("The invoice was voided.")).toBeVisible();
+  await expect(toasts(page).getByText("The invoice was voided.")).toBeVisible();
   await page.getByRole("link", { name: `New draft for order ${invoice.orderNumber}` }).click();
   await expect(page.getByText(/^AC repair · 1 · /)).toBeVisible();
   await page.getByRole("button", { name: "Create draft" }).click();
@@ -165,7 +165,7 @@ test("a new invoice starts from a finished order with nothing billed, and its dr
   await expect(page.getByRole("button", { name: "Issue and send" }).or(page.getByRole("button", { name: "Issue", exact: true }))).toHaveCount(0);
   await page.getByLabel("Discount").first().fill("25");
   await page.getByRole("button", { name: "Save draft" }).click();
-  await expect(page.getByRole("status").getByText("The draft was saved.")).toBeVisible();
+  await expect(toasts(page).getByText("The draft was saved.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Issue and send" }).or(page.getByRole("button", { name: "Issue", exact: true }))).toHaveCount(1);
   // The line shows its discount, so quantity × price and the total agree (#251).
   await expect(page.getByRole("row", { name: /Camera check 2 .* −\$25\.00/ })).toBeVisible();
@@ -202,7 +202,7 @@ test("send again asks for the address and says where it went", async ({ page }) 
   const dialog = page.getByRole("dialog", { name: "Send the invoice again" });
   await dialog.getByLabel("Email").fill("accounts@stone.example");
   await dialog.getByRole("button", { name: "Send again" }).click();
-  await expect(page.getByRole("status").getByText("The invoice was sent to accounts@stone.example.")).toBeVisible();
+  await expect(toasts(page).getByText("The invoice was sent to accounts@stone.example.")).toBeVisible();
   await expect(page.getByText(/^Sent to accounts@stone\.example on /)).toBeVisible();
 });
 
@@ -231,7 +231,7 @@ test("recording a payment on an invoice suggests its balance and today, and the 
   const note = `Check ${Date.now()}`;
   await dialog.getByLabel("Note (optional)").fill(note);
   await dialog.getByRole("button", { name: "Record $10.00" }).click();
-  await expect(page.getByRole("status").getByText("The payment was recorded.")).toBeVisible();
+  await expect(toasts(page).getByText("The payment was recorded.")).toBeVisible();
   // #240: the note shows on the payment after saving.
   await expect(page.getByText(note)).toBeVisible();
   const cents = (text: string | null) => Math.round(Number(text!.replace(/[$,]/g, "")) * 100);

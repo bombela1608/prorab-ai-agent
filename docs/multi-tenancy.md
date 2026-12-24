@@ -60,7 +60,7 @@ Each process connects with its own database login. A login belongs only to the r
 
 `withTenant` starts with `set local role app_runtime`, or `app_demo` for a demo session, and `asSystem` with `set local role app_system`. A query outside both fails.
 
-A migration runs as the owner of the schema, which is no superuser online, and company tables force row level security. So a data statement of a migration on a company table sees no rows there, although it sees all of them locally. A migration must not count on seeing rows. Prefer to apply a rule that old rows need at runtime, in the company's transaction, when the row is next used (#535).
+A migration runs as the owner of the schema, which is no superuser online, and company tables force row level security. So a data statement of a migration on a company table sees no rows there, although it sees all of them locally. A migration must not count on seeing rows. Prefer to apply a rule that old rows need at runtime, in the company's transaction, when the row is next used. A migration that must change old rows turns forcing off for its data step with `NO FORCE ROW LEVEL SECURITY`, turns it on again in the same migration, and checks at its end that the tables force it, as `20261223150000_handoff_closed_rls` does (#535). A test runs it as an owner without superuser and BYPASSRLS, as online.
 
 Uploaded PDF, DOCX and CSV files are read in a process without database credentials, from the pilot on. A parser that runs foreign code then reaches no data.
 

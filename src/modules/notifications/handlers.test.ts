@@ -175,6 +175,10 @@ describe("knowledge_failed", () => {
       }),
       owner.knowledgeDocument.create({ data: { id: documentId, tenantId: company.id, title, audience: "customer" } }),
       owner.knowledgeDocumentVersion.create({ data: { id, tenantId: company.id, documentId, versionNo: 1, fileId, status, checksum: "", error: "damaged", uploadedBy: uploader } }),
+      // Its created history row, in the same transaction, as the upload command writes it (#622).
+      owner.stateTransition.create({
+        data: { id: newId(), tenantId: company.id, entityType: KNOWLEDGE_DOCUMENT_VERSION.machine, entityId: id, event: CREATED_EVENT, toState: status, actorType: "system", eventId: newId(), occurredAt: new Date() },
+      }),
     ]);
     return { id, documentId };
   }

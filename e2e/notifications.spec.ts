@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectNoAxeErrors, freshRecord, signIn } from "./helpers";
+import { expectNoAxeErrors, freshRecord, signIn, toasts } from "./helpers";
 
 // PILOT-F9, part notifications: the bell, the page of settings and the message for waiting conversations, with the mock
 // API (MOCK_API=1).
@@ -103,7 +103,7 @@ test("a conversation that starts to wait shows a message with a way to open it, 
   const answer = await page.request.post("/mock/conversations", { data: { kind: "waiting" } });
   const { id } = (await answer.json()) as { id: string };
   await lookAgain(page);
-  const message = page.getByRole("status").filter({ hasText: "Maria Perez waits for an answer" });
+  const message = toasts(page).filter({ hasText: "Maria Perez waits for an answer" });
   await message.getByRole("button", { name: "Open" }).first().click();
   await expect(page).toHaveURL(new RegExp(`/t/alpha/inbox/${id}$`));
 });
